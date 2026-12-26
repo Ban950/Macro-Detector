@@ -51,12 +51,6 @@ Everything runs client-side.
 | `/md save` / `/md reload` | Save or reload `config/macro-detector/config.json` |
 | `/md export` | Export a JSON telemetry report to `config/macro-detector/reports/` |
 
-### Keybinds
-
-| Key | Action | Notes |
-| --- | --- | --- |
-| `M` | Toggle the HUD overlay | Rebindable in Minecraft → Controls |
-
 ## Building from source
 
 ### Gradle (recommended, used by CI)
