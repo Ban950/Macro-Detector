@@ -18,9 +18,9 @@ Packet-level telemetry, 15 behavioral checks, and real-time chat, HUD, and ESP a
 
 ## Overview
 
-Macro Detector watches other players on your server and scores their behavior for signs of automation. It hooks the raw packets Minecraft receives, runs a 10-minute rolling event window through 15 behavioral checks, and flags players who cross the alert threshold — with chat warnings, through-walls ESP boxes, tracers, and a live HUD.
+Macro Detector watches other players on your server and scores their behavior for signs of automation. It hooks the raw packets Minecraft receives, runs a 10-minute rolling event window through behavioral checks, and flags players who cross the alert threshold.
 
-Everything runs client-side. No server plugins, no extra setup.
+Everything runs client-side.
 
 ## Features
 
@@ -39,14 +39,6 @@ Everything runs client-side. No server plugins, no extra setup.
 | **Etherwarp & movement** | `Etherwarp`, `AutoHeal`, `UniformDelay` | Continuous-sneak teleport chains, collinear teleport cadence, look-down heal/burst snaps, tick-quantized uniform delay distributions |
 | **Fishing, combat & mining** | `Fishing`, `CombatCadence`, `SneakTiming`, `MiningVeinHop`, `TargetLock` | Bite-to-reel reaction spans (`!!!` armor stand + settled bobber dip fallback), balanced swing-edge cadence, target aim-point height clamping, quantized sneak intervals, vein-hop mining cadence |
 
-### Visuals, alerts & configuration
-
-- **Chat alerts** — prints `[+] Player <name> might be macroing (<FLAG>)` when a player crosses the configured alert threshold.
-- **Through-walls ESP & tracers** — native MC 26.2 `Gizmos` bounding boxes, center-camera tracers, and floating score labels for flagged and watched players.
-- **HUD & watch panel** — live flagged-player summary in any of 4 screen corners, plus a pinned `/md watch <player>` telemetry panel.
-- **Mod Menu integration** — native settings screen from **Mod Menu → Configure** or `/md config`, persisted to `config/macro-detector/config.json`.
-- **Telemetry export** — `/md export` writes a JSON report to `config/macro-detector/reports/`.
-
 ## Requirements
 
 | Requirement | Version |
@@ -56,15 +48,6 @@ Everything runs client-side. No server plugins, no extra setup.
 | Fabric API | `0.161.0+26.2` (or compatible `26.2` build) |
 | Java | `25+` |
 | Mod Menu *(optional, recommended)* | `20.0.4` — enables the in-game settings screen |
-
-## Installation
-
-> [!NOTE]
-> Macro Detector is a **client-side** mod (`environment: client`). You do not need to install it on a server.
-
-1. Download `macro-detector-1.1.0+mc26.2.jar` from the [latest release](https://github.com/Ban950/Macro-Detector/releases/latest).
-2. Drop the jar into your `.minecraft/mods` folder alongside Fabric API and (optionally) Mod Menu.
-3. Launch Minecraft 26.2 with the Fabric profile.
 
 ## Usage
 
@@ -101,50 +84,6 @@ Requires JDK 25. The Gradle wrapper downloads everything else.
 git clone https://github.com/Ban950/Macro-Detector.git
 cd Macro-Detector
 ./gradlew build
-```
-
-The mod jar is written to `build/libs/macro-detector-1.1.0+mc26.2.jar`. `./gradlew build` also runs:
-
-- `selfTest` — 34 behavioral unit tests (`DetectorSelfTest`)
-- `monteCarloTest` — 2,000-session Monte-Carlo true-positive/false-positive calibration suite
-
-Run either suite on its own with `./gradlew selfTest` or `./gradlew monteCarloTest`.
-
-### Local script (`build.sh`)
-
-If you already have a Gradle/Loom cache with the Minecraft 26.2 dependencies, the repo also ships a dependency-free javac pipeline:
-
-```bash
-./build.sh
-```
-
-`build.sh` compiles with JDK 25, packages the jar, verifies every mixin target against `minecraft-merged-deobf-26.2.jar` (`scripts/verify_mixins.sh`), and runs both test suites.
-
-> [!TIP]
-> `build.sh` reads Minecraft/Fabric jars from `~/.gradle/caches`. If they are missing, run `./gradlew build` once (or a Loom-based 26.2 project) to populate the cache.
-
-## Project structure
-
-```
-├── .github/workflows/       CI and release workflows
-├── gradle/wrapper/          Gradle 9.9.3 wrapper
-├── resources/
-│   ├── fabric.mod.json      Mod metadata and entrypoints
-│   ├── macro-detector.mixins.json
-│   └── assets/macro-detector/
-├── scripts/verify_mixins.sh Mixin target verifier (javap against MC 26.2)
-├── src/net/macrodetector/
-│   ├── detectors/           15 behavioral checks + math utilities
-│   ├── engine/              Detection engine and config model
-│   ├── mixin/               Packet-level telemetry mixins
-│   ├── model/               Assessment and sample types
-│   ├── telemetry/           Trackers and rolling event window
-│   ├── ui/                  Commands, HUD, ESP, Mod Menu screen
-│   └── MacroDetectorMod.java
-├── test/net/macrodetector/  Self-tests and Monte-Carlo suite
-├── build.gradle             Fabric Loom build
-├── build.sh                 Local javac build pipeline
-└── CHANGELOG.md
 ```
 
 ## Contributing
