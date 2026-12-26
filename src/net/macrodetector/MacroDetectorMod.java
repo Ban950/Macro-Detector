@@ -68,7 +68,7 @@ public final class MacroDetectorMod implements ClientModInitializer {
                 this.config.save(cfg);
             }
         } catch (IOException ignored) {
-            // Fall back to defaults if config directory is read-only
+
         }
 
         KeyMapping toggleHudKey = new KeyMapping(
@@ -122,15 +122,13 @@ public final class MacroDetectorMod implements ClientModInitializer {
                 continue;
             }
             UUID uuid = player.getUUID();
-            // Hypixel NPCs / Watchdog bots typically use UUID version 2; real Mojang accounts are version 4
+
             if (this.config.ignoreNpcs && uuid.version() != 4) {
                 continue;
             }
 
-            // Consume raw per-entity packet frame (swings, head yaw, pitch, teleports)
             PacketTelemetryTracker.EntityPacketFrame pkt = PacketTelemetryTracker.consumeFrame(player.getId());
 
-            // Capture raw un-lerped server position and angles on RemotePlayer (fixes MC 26.2 3-tick interpolation smear)
             double x;
             double y;
             double z;
@@ -171,7 +169,6 @@ public final class MacroDetectorMod implements ClientModInitializer {
             double vy = last != null ? y - last[1] : 0.0;
             double vz = last != null ? z - last[2] : 0.0;
 
-            // Fishing hook + "!!!" ArmorStand within 0.8m (Kinematic FishingBiteDetector 1:1 signal)
             FishingHook hook = player.fishing;
             boolean hasHook = hook != null;
             double hookY = hasHook ? hook.getY() : 0.0;
@@ -197,8 +194,6 @@ public final class MacroDetectorMod implements ClientModInitializer {
                 this.prevHookY.remove(uuid);
             }
 
-            // Explicit swing-start edge tracking:
-            // Prefer raw packet/swing hook (captures 1t/2t swings dropped by LivingEntity.swing() duration/2 throttle)
             boolean rawPacketSwing = pkt.swung();
             boolean curSwinging = player.swinging;
             int curSwingTime = player.swingTime;
@@ -210,7 +205,6 @@ public final class MacroDetectorMod implements ClientModInitializer {
                 || (!prevSw && curSwinging)
                 || (curSwinging && curSwingTime < prevSwT);
 
-            // Nearest combat LivingEntity within 8.0m during combat swings (for TrackedEntityAimPoint)
             boolean hasCombatTarget = false;
             double targetAimHeightFrac = Double.NaN;
             double targetYawErrDeg = Double.NaN;
@@ -289,12 +283,11 @@ public final class MacroDetectorMod implements ClientModInitializer {
             this.engine.recordSample(uuid, player.getScoreboardName(), sample);
         }
 
-        // Clear any unconsumed entity IDs (e.g., out-of-range mobs/players) each tick
         PacketTelemetryTracker.clear();
 
         if (this.tickCounter % this.config.evaluationIntervalTicks == 0) {
             this.engine.pruneStale(this.tickCounter);
-            // Prune stale per-player tick caches alongside DetectionEngine to prevent map leaks
+
             this.prevPos.keySet().removeIf(id -> this.engine.getTrack(id) == null);
             this.prevHookY.keySet().removeIf(id -> this.engine.getTrack(id) == null);
             this.prevSwingState.keySet().removeIf(id -> this.engine.getTrack(id) == null);
@@ -302,7 +295,7 @@ public final class MacroDetectorMod implements ClientModInitializer {
             List<PlayerAssessment> alerts = this.engine.evaluateAll(this.tickCounter);
             if (this.config.chatAlertsEnabled && !alerts.isEmpty()) {
                 for (PlayerAssessment a : alerts) {
-                    // overlay = false writes directly into the Minecraft chat box (not the action bar)
+
                     client.gui.chatListener().handleSystemMessage(Component.literal(a.formatChatAlert()), false);
                 }
             }

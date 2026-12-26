@@ -1,10 +1,10 @@
 package net.macrodetector.model;
 
 public enum MacroFamily {
-    KINEMATIC("Kinematic"),
-    HEURISTIC("Heuristic"),
-    SHARED("Combined"),
-    NONE("Legit");
+    PROFILE_A("Profile A"),
+    PROFILE_B("Profile B"),
+    SHARED("Shared"),
+    NONE("None");
 
     private final String displayName;
 

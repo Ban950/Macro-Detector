@@ -8,7 +8,7 @@ public enum MacroCategory {
     FISHING("Fishing"),
     FORAGING("Foraging/Combat"),
     COMBAT("Combat/Aim"),
-    AUTOHEAL("AutoHeal"),
+    HEAL("HealSnap"),
     WIGGLE("MouseWiggle"),
     SNEAK("Sneak/Timer"),
     DELAY_TIMER("DelayTimer"),

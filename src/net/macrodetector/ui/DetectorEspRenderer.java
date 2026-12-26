@@ -16,17 +16,13 @@ import net.macrodetector.engine.DetectorConfig;
 import net.macrodetector.model.PlayerAssessment;
 import org.joml.Vector3fc;
 
-/**
- * Native MC 26.2 through-walls ESP box, tracer line, and floating tag renderer for flagged macroers.
- * Driven from LevelExtractionEvents.END_EXTRACTION inside Minecraft's main-thread Gizmos collector.
- */
 public final class DetectorEspRenderer {
-    // ARGB colors
-    private static final int STROKE_CONFIRMED = 0xFFFF2B2B; // Bright red (>= 85%)
+
+    private static final int STROKE_CONFIRMED = 0xFFFF2B2B;
     private static final int FILL_CONFIRMED   = 0x38FF2B2B;
-    private static final int STROKE_SUSPECT   = 0xFFFF9500; // Orange (>= alertThreshold)
+    private static final int STROKE_SUSPECT   = 0xFFFF9500;
     private static final int FILL_SUSPECT     = 0x30FF9500;
-    private static final int STROKE_WATCHED   = 0xFFFFFF44; // Yellow (/md watch pinned player)
+    private static final int STROKE_WATCHED   = 0xFFFFFF44;
     private static final int FILL_WATCHED     = 0x24FFFF44;
 
     private final DetectionEngine engine;
@@ -49,7 +45,7 @@ public final class DetectorEspRenderer {
         Camera camera = ctx.camera();
         Vec3 camPos = camera.position();
         Vector3fc fwd = camera.forwardVector();
-        // Anchor tracer slightly ahead of the camera along the look vector so it never clips the near plane
+
         Vec3 tracerOrigin = new Vec3(
             camPos.x + fwd.x() * 0.25,
             camPos.y + fwd.y() * 0.25,
@@ -110,7 +106,7 @@ public final class DetectorEspRenderer {
                     Gizmos.line(tracerOrigin, targetCenter, strokeColor, 2.0f).setAlwaysOnTop();
                 }
             } catch (IllegalStateException ignored) {
-                // Defensive guard if extraction runs outside an active Gizmos collector
+
                 return;
             }
         }

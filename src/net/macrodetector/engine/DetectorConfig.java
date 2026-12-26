@@ -23,31 +23,26 @@ public final class DetectorConfig {
     public boolean trackSelf = false;
     public boolean ignoreNpcs = true;
     public boolean debugMode = false;
-    public int hudCorner = 0; // 0=Top-Left, 1=Top-Right, 2=Bottom-Left, 3=Bottom-Right
+    public int hudCorner = 0;
     public String watchedPlayer = "";
-
     public double alertThreshold = 65.0;
     public double hudDisplayThreshold = 40.0;
-    public int alertCooldownTicks = 200; // 10 seconds
-    public int evaluationIntervalTicks = 10; // 0.5 seconds
-    public int staleTrackExpiryTicks = 400; // 20 seconds
+    public int alertCooldownTicks = 200;
+    public int evaluationIntervalTicks = 10;
+    public int staleTrackExpiryTicks = 400;
     public double maxTrackRangeBlocks = 96.0;
 
-    // Temporal score decay: full weight up to 4 min (4800t), smoothly decaying down to 0.25 at 10 min (12000t)
     public long decayFullWeightTicks = 4800L;
     public long decayMaxHorizonTicks = 12000L;
 
-    // Kinematic source-derived calibration constants (RotationController, MouseWiggleController, YawRealignFailsafe)
-    public double kinematicCardinalYawToleranceDeg = 1.5;
-    public double kinematicCurveCorrelationMin = 0.80;
-    public double kinematicMaxSpeedPerTickDeg = 48.0;
+    public double motionCardinalYawToleranceDeg = 1.5;
+    public double motionCurveCorrelationMin = 0.80;
+    public double motionMaxSpeedPerTickDeg = 48.0;
 
-    // Heuristic profile calibration constants (heuristic until Heuristic source/JAR is provided)
-    public double heuristicBezierCorrelationMin = 0.85;
-    public int heuristicTurnDurationMinTicks = 4;
-    public int heuristicTurnDurationMaxTicks = 12;
-    public double heuristicVeinHopMaxCv = 0.20;
-    public int heuristicEtherwarpToMineMaxTicks = 4;
+    public double profileBCurveCorrelationMin = 0.985;
+    public double profileBCurveMaxFitErr = 0.10;
+    public double profileBLatticeResidualTolDeg = 0.35;
+    public int profileBLatticeMinMatchedTurns = 2;
 
     public void save(Path file) throws IOException {
         Path parent = file.getParent();
@@ -88,14 +83,13 @@ public final class DetectorConfig {
         appendDouble(sb, "maxTrackRangeBlocks", maxTrackRangeBlocks, true);
         appendLong(sb, "decayFullWeightTicks", decayFullWeightTicks, true);
         appendLong(sb, "decayMaxHorizonTicks", decayMaxHorizonTicks, true);
-        appendDouble(sb, "kinematicCardinalYawToleranceDeg", kinematicCardinalYawToleranceDeg, true);
-        appendDouble(sb, "kinematicCurveCorrelationMin", kinematicCurveCorrelationMin, true);
-        appendDouble(sb, "kinematicMaxSpeedPerTickDeg", kinematicMaxSpeedPerTickDeg, true);
-        appendDouble(sb, "heuristicBezierCorrelationMin", heuristicBezierCorrelationMin, true);
-        appendInt(sb, "heuristicTurnDurationMinTicks", heuristicTurnDurationMinTicks, true);
-        appendInt(sb, "heuristicTurnDurationMaxTicks", heuristicTurnDurationMaxTicks, true);
-        appendDouble(sb, "heuristicVeinHopMaxCv", heuristicVeinHopMaxCv, true);
-        appendInt(sb, "heuristicEtherwarpToMineMaxTicks", heuristicEtherwarpToMineMaxTicks, false);
+        appendDouble(sb, "motionCardinalYawToleranceDeg", motionCardinalYawToleranceDeg, true);
+        appendDouble(sb, "motionCurveCorrelationMin", motionCurveCorrelationMin, true);
+        appendDouble(sb, "motionMaxSpeedPerTickDeg", motionMaxSpeedPerTickDeg, true);
+        appendDouble(sb, "profileBCurveCorrelationMin", profileBCurveCorrelationMin, true);
+        appendDouble(sb, "profileBCurveMaxFitErr", profileBCurveMaxFitErr, true);
+        appendDouble(sb, "profileBLatticeResidualTolDeg", profileBLatticeResidualTolDeg, true);
+        appendInt(sb, "profileBLatticeMinMatchedTurns", profileBLatticeMinMatchedTurns, false);
         sb.append("}\n");
         return sb.toString();
     }
@@ -130,14 +124,13 @@ public final class DetectorConfig {
         maxTrackRangeBlocks = clamp(parseDouble(kv, "maxTrackRangeBlocks", maxTrackRangeBlocks), 16.0, 256.0);
         decayFullWeightTicks = Math.max(600L, parseLong(kv, "decayFullWeightTicks", decayFullWeightTicks));
         decayMaxHorizonTicks = Math.max(decayFullWeightTicks + 600L, parseLong(kv, "decayMaxHorizonTicks", decayMaxHorizonTicks));
-        kinematicCardinalYawToleranceDeg = clamp(parseDouble(kv, "kinematicCardinalYawToleranceDeg", kinematicCardinalYawToleranceDeg), 0.2, 5.0);
-        kinematicCurveCorrelationMin = clamp(parseDouble(kv, "kinematicCurveCorrelationMin", kinematicCurveCorrelationMin), 0.5, 0.99);
-        kinematicMaxSpeedPerTickDeg = clamp(parseDouble(kv, "kinematicMaxSpeedPerTickDeg", kinematicMaxSpeedPerTickDeg), 10.0, 180.0);
-        heuristicBezierCorrelationMin = clamp(parseDouble(kv, "heuristicBezierCorrelationMin", heuristicBezierCorrelationMin), 0.5, 0.99);
-        heuristicTurnDurationMinTicks = (int) clamp(parseInt(kv, "heuristicTurnDurationMinTicks", heuristicTurnDurationMinTicks), 3, 20);
-        heuristicTurnDurationMaxTicks = (int) clamp(parseInt(kv, "heuristicTurnDurationMaxTicks", heuristicTurnDurationMaxTicks), 5, 40);
-        heuristicVeinHopMaxCv = clamp(parseDouble(kv, "heuristicVeinHopMaxCv", heuristicVeinHopMaxCv), 0.05, 0.5);
-        heuristicEtherwarpToMineMaxTicks = (int) clamp(parseInt(kv, "heuristicEtherwarpToMineMaxTicks", heuristicEtherwarpToMineMaxTicks), 1, 10);
+        motionCardinalYawToleranceDeg = clamp(parseDouble(kv, "motionCardinalYawToleranceDeg", motionCardinalYawToleranceDeg), 0.2, 5.0);
+        motionCurveCorrelationMin = clamp(parseDouble(kv, "motionCurveCorrelationMin", motionCurveCorrelationMin), 0.5, 0.99);
+        motionMaxSpeedPerTickDeg = clamp(parseDouble(kv, "motionMaxSpeedPerTickDeg", motionMaxSpeedPerTickDeg), 10.0, 180.0);
+        profileBCurveCorrelationMin = clamp(parseDouble(kv, "profileBCurveCorrelationMin", profileBCurveCorrelationMin), 0.5, 0.99);
+        profileBCurveMaxFitErr = clamp(parseDouble(kv, "profileBCurveMaxFitErr", profileBCurveMaxFitErr), 0.08, 0.60);
+        profileBLatticeResidualTolDeg = clamp(parseDouble(kv, "profileBLatticeResidualTolDeg", profileBLatticeResidualTolDeg), 0.05, 1.5);
+        profileBLatticeMinMatchedTurns = (int) clamp(parseInt(kv, "profileBLatticeMinMatchedTurns", profileBLatticeMinMatchedTurns), 1, 10);
     }
 
     public void resetDefaults() {
@@ -150,10 +143,22 @@ public final class DetectorConfig {
         ignoreNpcs = true;
         debugMode = false;
         hudCorner = 0;
+        watchedPlayer = "";
         alertThreshold = 65.0;
         hudDisplayThreshold = 40.0;
         alertCooldownTicks = 200;
+        evaluationIntervalTicks = 10;
+        staleTrackExpiryTicks = 400;
         maxTrackRangeBlocks = 96.0;
+        decayFullWeightTicks = 4800L;
+        decayMaxHorizonTicks = 12000L;
+        motionCardinalYawToleranceDeg = 1.5;
+        motionCurveCorrelationMin = 0.80;
+        motionMaxSpeedPerTickDeg = 48.0;
+        profileBCurveCorrelationMin = 0.985;
+        profileBCurveMaxFitErr = 0.10;
+        profileBLatticeResidualTolDeg = 0.35;
+        profileBLatticeMinMatchedTurns = 2;
     }
 
     private static void appendBool(StringBuilder sb, String k, boolean v, boolean comma) {

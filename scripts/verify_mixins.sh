@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Verifies every Mixin target class, @Shadow/@Accessor field, @Inject method, and @At(INVOKE)
-# descriptor against the actual minecraft-merged-deobf-26.2.jar bytecode using javap.
 
 JAVAP="${1:?missing javap path}"
 MC_JAR="${2:?missing mc jar path}"
@@ -14,17 +12,14 @@ fail() {
 
 echo "==> verifying MC 26.2 Mixin targets against $(basename "$MC_JAR")"
 
-# 1. LivingEntityAccessor: lerpYHeadRot (double) and lerpHeadSteps (int)
 LE_FIELDS="$("$JAVAP" -p -cp "$MC_JAR" net.minecraft.world.entity.LivingEntity)"
 grep -q "protected double lerpYHeadRot;" <<< "$LE_FIELDS" || fail "LivingEntity.lerpYHeadRot missing"
 grep -q "protected int lerpHeadSteps;" <<< "$LE_FIELDS" || fail "LivingEntity.lerpHeadSteps missing"
 grep -q "public net.minecraft.world.entity.InterpolationHandler getInterpolation();" <<< "$LE_FIELDS" || fail "LivingEntity.getInterpolation() missing"
 
-# 2. LocalPlayerMixin: swing(InteractionHand)
 LP_METHODS="$("$JAVAP" -p -cp "$MC_JAR" net.minecraft.client.player.LocalPlayer)"
 grep -q "public void swing(net.minecraft.world.InteractionHand);" <<< "$LP_METHODS" || fail "LocalPlayer.swing(InteractionHand) missing"
 
-# 3. ClientPacketListenerMixin: level shadow + 5 packet handlers + exact PacketUtils.ensureRunningOnSameThread INVOKE
 CPL_SIGS="$("$JAVAP" -p -cp "$MC_JAR" net.minecraft.client.multiplayer.ClientPacketListener)"
 grep -q "private net.minecraft.client.multiplayer.ClientLevel level;" <<< "$CPL_SIGS" || fail "ClientPacketListener.level missing"
 

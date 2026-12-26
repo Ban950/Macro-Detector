@@ -11,23 +11,15 @@ import net.macrodetector.model.MacroCategory;
 import net.macrodetector.model.MacroFamily;
 import net.macrodetector.telemetry.EventTrack;
 import net.macrodetector.telemetry.PlayerTrack;
+import net.macrodetector.telemetry.TurnAnalyzer;
 import net.macrodetector.telemetry.TurnSegment;
 
-/**
- * 1:1 source-verified detector for Kinematic 4.1.17-beta RotationController:
- * - Acceleration curve: acc(rem) = AA * (clamp(maxAngle, 30, 130) / 180) * sin(pi * p) - AOF * p + 1.2
- *   across all 4 verified (AOF, AA) profiles: (1.0, 3.0), (0.5, 3.0), (1.15, 3.0), Voidgloom (0.2, 4.0).
- * - Excludes final snapToGcdTarget tick from Pearson r, dual-axis ratio, and K_session gain math.
- * - Verifies exact dual-axis ratio: (|dY_i| / |dP_i|) / ((remY_i * acc_yaw) / (remP_i * acc_pitch)) ~= 1.0.
- * - Verifies cross-turn session gain constancy K_session = |d_i| / (norm_i * acc_i) over the 10-min EventTrack.
- * - Verifies Minecraft mouse sensitivity GCD conformity when !isNetworkQuantized().
- */
-public final class RotationKinematicsCheck implements MacroCheck {
-    private static final String[] PROFILE_NAMES = {"default", "fast", "slow", "voidgloom"};
+public final class RotationCurveCheck implements MacroCheck {
+    private static final String[] PROFILE_NAMES = {"default", "fast", "slow"};
 
     @Override
     public String id() {
-        return "rotation.kinematics";
+        return "rotation.curve_fit";
     }
 
     @Override
@@ -35,7 +27,6 @@ public final class RotationKinematicsCheck implements MacroCheck {
         boolean quantized = track.isNetworkQuantized();
         double overshootLimit = quantized ? 1.60 : 0.35;
 
-        // Combine long-horizon EventTrack turn summaries with any current ring-buffer turns
         List<EventTrack.TurnSummary> allTurns = new ArrayList<>(track.eventTrack().turnSummaries());
         Set<Long> seenStarts = new HashSet<>();
         for (EventTrack.TurnSummary ts : allTurns) {
@@ -56,18 +47,19 @@ public final class RotationKinematicsCheck implements MacroCheck {
                     sum.bestProfileIdx(), sum.interiorCorr(), sum.interiorFitErr(),
                     sum.dualAxisRatioErr(), sum.kSessionEstimate(),
                     seg.monotonicYaw() && seg.monotonicPitch(),
-                    seg.overshootDeg(), sum.startSpeedRatio(), sum.gcdConformity()
+                    seg.overshootDeg(), sum.startSpeedRatio(), sum.gcdConformity(),
+                    sum.curveCorr(), sum.curveFitErr(), sum.curvePeakFrac()
                 ));
             }
         }
 
         if (allTurns.size() < 2) {
-            return CheckHit.none(id(), MacroFamily.KINEMATIC, MacroCategory.ROTATION);
+            return CheckHit.none(id(), MacroFamily.PROFILE_A, MacroCategory.ROTATION);
         }
 
         double fitErrLimit = quantized ? 0.24 : 0.14;
         double dualErrLimit = quantized ? 0.34 : 0.18;
-        double corrFloor = quantized ? Math.min(0.70, config.kinematicCurveCorrelationMin - 0.10) : config.kinematicCurveCorrelationMin;
+        double corrFloor = quantized ? Math.min(0.70, config.motionCurveCorrelationMin - 0.10) : config.motionCurveCorrelationMin;
 
         int monotonicZeroOvershoot = 0;
         List<EventTrack.TurnSummary> matchedList = new ArrayList<>();
@@ -80,11 +72,11 @@ public final class RotationKinematicsCheck implements MacroCheck {
             if (!cleanLock) {
                 continue;
             }
-            // Reject symmetric zero-start Bezier S-curves (Heuristic starts near 0; Kinematic starts at acc(0) >= 1.2)
+
             if (t.lengthTicks() >= 5 && t.startSpeedRatio() < 0.34 && t.interiorFitErr() > 0.14) {
                 continue;
             }
-            // Feasible Kinematic K_session range: 0.35634 * 24 * user * rnd * sc_offset (~8.55 default)
+
             if (t.kSessionEstimate() < 2.2 || t.kSessionEstimate() > 36.0) {
                 continue;
             }
@@ -99,12 +91,9 @@ public final class RotationKinematicsCheck implements MacroCheck {
         }
 
         if (matchedList.size() < 2) {
-            return CheckHit.none(id(), MacroFamily.KINEMATIC, MacroCategory.ROTATION);
+            return CheckHit.none(id(), MacroFamily.PROFILE_A, MacroCategory.ROTATION);
         }
 
-        // Outlier-resistant dominant K_session cluster extraction:
-        // sessionSpeedMultiplier is static final per JVM, but occasional GhostHealingTask (a-h 2.0x)
-        // or MouseWiggle (wi 0.7..0.9x) turns shift K temporarily and must not erase the dominant cluster.
         double maxKCv = quantized ? 0.24 : 0.15;
         double clusterBand = maxKCv * 1.45;
         List<EventTrack.TurnSummary> bestCluster = List.of();
@@ -130,8 +119,8 @@ public final class RotationKinematicsCheck implements MacroCheck {
 
         int minClusterSize = Math.max(2, (int) Math.ceil(matchedList.size() * 0.60));
         if (bestCluster.size() < minClusterSize || bestClusterCv > maxKCv) {
-            // If K_session varies widely across turns (e.g., fixed-duration Bezier or human speed), reject
-            return CheckHit.none(id(), MacroFamily.KINEMATIC, MacroCategory.ROTATION);
+
+            return CheckHit.none(id(), MacroFamily.PROFILE_A, MacroCategory.ROTATION);
         }
 
         int matchedTurns = bestCluster.size();
@@ -141,7 +130,7 @@ public final class RotationKinematicsCheck implements MacroCheck {
         int dualCount = 0;
         double gcdSum = 0.0;
         int gcdCount = 0;
-        int[] profileCounts = new int[4];
+        int[] profileCounts = new int[TurnAnalyzer.CURVE_PROFILES.length];
         List<Double> matchedK = new ArrayList<>(matchedTurns);
 
         for (EventTrack.TurnSummary t : bestCluster) {
@@ -176,13 +165,12 @@ public final class RotationKinematicsCheck implements MacroCheck {
         score += MathUtil.clamp(matchRatio, 0.0, 1.0) * 12.0;
         score += MathUtil.clamp(monoRatio, 0.0, 1.0) * 10.0;
 
-        // Unquantized Minecraft mouse GCD confirmation
         double avgGcd = gcdCount > 0 ? gcdSum / gcdCount : -1.0;
         if (!quantized && avgGcd >= 0.0) {
             if (avgGcd >= 0.85) {
                 score = Math.min(100.0, score + 6.0);
             } else if (avgGcd < 0.45) {
-                // Non-GCD unquantized deltas cannot come from RotationController.quantizedSpeed
+
                 score *= 0.65;
             }
         }
@@ -202,6 +190,6 @@ public final class RotationKinematicsCheck implements MacroCheck {
             kMedian, kCv, avgCorr, avgDual,
             (!quantized && avgGcd >= 0.0) ? String.format(Locale.ROOT, ", gcd=%.0f%%", avgGcd * 100.0) : ""
         );
-        return new CheckHit(id(), MacroFamily.KINEMATIC, MacroCategory.ROTATION, score, confidence, evidence);
+        return CheckHit.primary(id(), MacroFamily.PROFILE_A, MacroCategory.ROTATION, score, confidence, evidence, "rotation.curve_fit");
     }
 }

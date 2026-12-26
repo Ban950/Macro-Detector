@@ -27,9 +27,7 @@ public record TickSample(
     double targetYawErrDeg,
     double targetDist
 ) {
-    /**
-     * Convenience constructor when world-auxiliary fields (bite stand, combat target) are absent.
-     */
+
     public TickSample(
         long tick,
         long timestampMs,

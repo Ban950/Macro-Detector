@@ -77,11 +77,26 @@ tasks.register('monteCarloTest', JavaExec) {
     mainClass = 'net.macrodetector.MonteCarloVerificationTest'
 }
 
+tasks.register('verifyProvenance', JavaExec) {
+    group = 'verification'
+    description = 'Verifies the pinned-constant manifest against PinnedConstants and the pinned artifacts.'
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.macrodetector.provenance.ProvenanceVerifier'
+    args file('evidence/constants.tsv').absolutePath
+}
+tasks.register('provenanceTest', JavaExec) {
+    group = 'verification'
+    description = 'Runs the provenance oracle self-test.'
+    dependsOn testClasses
+    classpath = sourceSets.test.runtimeClasspath
+    mainClass = 'net.macrodetector.ProvenanceTest'
+    args file('evidence/constants.tsv').absolutePath
+}
 tasks.named('check') {
-    dependsOn 'selfTest', 'monteCarloTest'
+    dependsOn 'selfTest', 'monteCarloTest', 'verifyProvenance', 'provenanceTest'
 }
 
-// Suites are plain main() programs executed by the JavaExec tasks above, not JUnit tests.
 tasks.named('test') {
     enabled = false
 }

@@ -8,18 +8,13 @@ import java.util.UUID;
 import net.macrodetector.detectors.MathUtil;
 import net.macrodetector.engine.DetectionEngine;
 import net.macrodetector.engine.DetectorConfig;
+import net.macrodetector.model.CheckHit;
+import net.macrodetector.model.EvidenceTier;
 import net.macrodetector.model.MacroFamily;
 import net.macrodetector.model.PlayerAssessment;
 import net.macrodetector.model.TickSample;
 import net.macrodetector.telemetry.PacketTelemetryTracker;
 
-/**
- * 2,000-session Monte-Carlo stress & calibration verification suite (100 randomized seeds per archetype)
- * plus persistent config round-trip, temporal score decay, and PacketTelemetryTracker tests.
- *
- * Tests realistic MC 26.2 multiplayer degradation: 1.40625 deg byte quantization, 10% dropped/coalesced
- * rotation packets, 17-20 TPS server jitter, and hard adversarial legit player baselines.
- */
 public final class MonteCarloVerificationTest {
     private static final int SEEDS = 100;
     private static final double QUANT_STEP = 360.0 / 256.0;
@@ -32,21 +27,22 @@ public final class MonteCarloVerificationTest {
         if (!testAlertFormat()) failures++;
         if (!testTemporalDecay()) failures++;
         if (!testPacketTelemetryTracker()) failures++;
+        if (!testFlagRuleComposite()) failures++;
+        if (!testVelocityBellFixture()) failures++;
+        if (!testEndpointLatticeFixture()) failures++;
+        if (!testVelocityBellRejections()) failures++;
 
         System.out.println("\n=== MONTE-CARLO TRUE POSITIVE SUITE (100 seeds/archetype) ===");
-        failures += runTpSuite("MC_Kinematic_Rot_Full", 95.0, MacroFamily.KINEMATIC, MonteCarloVerificationTest::simKinematicRotFull);
-        failures += runTpSuite("MC_Kinematic_Rot_1.406q_10%Drop", 85.0, MacroFamily.KINEMATIC, MonteCarloVerificationTest::simKinematicRotQuantDrop);
-        failures += runTpSuite("MC_Kinematic_Wiggle_1.406q", 90.0, MacroFamily.KINEMATIC, MonteCarloVerificationTest::simKinematicWiggle);
-        failures += runTpSuite("MC_Kinematic_GhostHeal_1.406q", 90.0, MacroFamily.KINEMATIC, MonteCarloVerificationTest::simKinematicGhostHeal);
-        failures += runTpSuite("MC_Kinematic_Etherwarp_Chain", 90.0, MacroFamily.KINEMATIC, MonteCarloVerificationTest::simKinematicEtherwarp);
-        failures += runTpSuite("MC_Kinematic_Fishing_Mixed", 90.0, MacroFamily.KINEMATIC, MonteCarloVerificationTest::simKinematicFishing);
-        failures += runTpSuite("MC_Kinematic_AutoKiller_17-20TPS", 90.0, MacroFamily.KINEMATIC, MonteCarloVerificationTest::simKinematicAutoKiller);
-        failures += runTpSuite("MC_Kinematic_Zealot_30t", 88.0, MacroFamily.KINEMATIC, MonteCarloVerificationTest::simKinematicZealot);
-        failures += runTpSuite("MC_Kinematic_DelayTimer_Jitter", 90.0, MacroFamily.KINEMATIC, MonteCarloVerificationTest::simKinematicDelayTimer);
-        failures += runTpSuite("MC_Kinematic_Farming_14Crops", 92.0, MacroFamily.KINEMATIC, MonteCarloVerificationTest::simKinematicFarming);
-        failures += runTpSuite("MC_Heuristic_Bezier_1.406q", 88.0, MacroFamily.HEURISTIC, MonteCarloVerificationTest::simHeuristicBezier);
-        failures += runTpSuite("MC_Heuristic_GemstoneMiner_1.406q", 88.0, MacroFamily.HEURISTIC, MonteCarloVerificationTest::simHeuristicMiner);
-        failures += runTpSuite("MC_Heuristic_AngledFarmer_1.406q", 90.0, MacroFamily.HEURISTIC, MonteCarloVerificationTest::simHeuristicFarmer);
+        failures += runTpSuite("MC_Motion_Rot_Full", 95.0, MacroFamily.PROFILE_A, MonteCarloVerificationTest::simMotionRotFull);
+        failures += runTpSuite("MC_Motion_Rot_1.406q_10%Drop", 85.0, MacroFamily.PROFILE_A, MonteCarloVerificationTest::simMotionRotQuantDrop);
+        failures += runTpSuite("MC_Motion_Wiggle_1.406q", 90.0, MacroFamily.PROFILE_A, MonteCarloVerificationTest::simMotionWiggle);
+        failures += runTpSuite("MC_Motion_GhostHeal_1.406q", 90.0, MacroFamily.PROFILE_A, MonteCarloVerificationTest::simMotionGhostHeal);
+        failures += runTpSuite("MC_Motion_Etherwarp_Chain", 90.0, MacroFamily.PROFILE_A, MonteCarloVerificationTest::simMotionEtherwarp);
+        failures += runAuxSuite("MC_Aux_Fishing_Cadence", 90.0, "fishing.bite_cadence", EvidenceTier.AUXILIARY_EXACT, MonteCarloVerificationTest::simMotionFishing);
+        failures += runTpSuite("MC_Motion_AutoKiller_17-20TPS", 90.0, MacroFamily.PROFILE_A, MonteCarloVerificationTest::simMotionAutoKiller);
+        failures += runAuxSuite("MC_Aux_Sneak_Window", 90.0, "sneak.timer_window", EvidenceTier.AUXILIARY_EXACT, MonteCarloVerificationTest::simMotionZealot);
+        failures += runTpSuite("MC_Motion_DelayTimer_Jitter", 90.0, MacroFamily.PROFILE_A, MonteCarloVerificationTest::simMotionDelayTimer);
+        failures += runAuxSuite("MC_Diag_Farming_Lane", 90.0, "farming.lane_lock", EvidenceTier.DIAGNOSTIC, MonteCarloVerificationTest::simMotionFarming);
 
         System.out.println("\n=== MONTE-CARLO ADVERSARIAL LEGIT SUITE (100 seeds/archetype, target 0.0% FP) ===");
         failures += runFpSuite("MC_Legit_General_Explore", 1.0, MonteCarloVerificationTest::simLegitGeneral);
@@ -131,7 +127,32 @@ public final class MonteCarloVerificationTest {
         return pass ? 0 : 1;
     }
 
-    // --- Infrastructure unit checks ---
+    private static int runAuxSuite(String name, double minRatePct, String checkId, EvidenceTier expectedTier, SessionSim sim) {
+        int hits = 0;
+        int unflagged = 0;
+        double maxScore = 0.0;
+        for (int s = 0; s < SEEDS; s++) {
+            PlayerAssessment a = sim.run(new Random(1000L + s * 31L));
+            maxScore = Math.max(maxScore, a.overallScore());
+            for (CheckHit h : a.hits()) {
+                if (h.checkId().equals(checkId) && h.tier() == expectedTier) {
+                    hits++;
+                    break;
+                }
+            }
+            if (!a.isFlagged(65.0)) {
+                unflagged++;
+            }
+        }
+        double rate = (100.0 * hits) / SEEDS;
+        boolean pass = rate >= minRatePct && unflagged == SEEDS;
+        System.out.printf(
+            Locale.ROOT,
+            "[%s] %-32s HIT=%5.1f%% (min %.0f%%) | tier=%s | unflagged=%d/%d | max=%5.1f%%%n",
+            pass ? "PASS" : "FAIL", name, rate, minRatePct, expectedTier, unflagged, SEEDS, maxScore
+        );
+        return pass ? 0 : 1;
+    }
 
     private static boolean testConfigRoundTrip() throws Exception {
         Path tmp = Files.createTempFile("md-cfg-", ".json");
@@ -143,7 +164,7 @@ public final class MonteCarloVerificationTest {
             c1.tracerEnabled = true;
             c1.watchedPlayer = "TestPlayer_01";
             c1.debugMode = true;
-            c1.heuristicVeinHopMaxCv = 0.18;
+            c1.profileBCurveCorrelationMin = 0.86;
             c1.save(tmp);
 
             DetectorConfig c2 = new DetectorConfig();
@@ -155,7 +176,7 @@ public final class MonteCarloVerificationTest {
                 && c2.tracerEnabled
                 && "TestPlayer_01".equals(c2.watchedPlayer)
                 && c2.debugMode
-                && Math.abs(c2.heuristicVeinHopMaxCv - 0.18) < 0.001;
+                && Math.abs(c2.profileBCurveCorrelationMin - 0.86) < 0.001;
             System.out.printf(Locale.ROOT, "[%s] ConfigJsonRoundTrip          threshold=%.1f esp=%s tracer=%s watch=%s%n",
                 ok ? "PASS" : "FAIL", c2.alertThreshold, c2.espEnabled, c2.tracerEnabled, c2.watchedPlayer);
             return ok;
@@ -166,20 +187,20 @@ public final class MonteCarloVerificationTest {
 
     private static boolean testAlertFormat() {
         var hit = new net.macrodetector.model.CheckHit(
-            "etherwarp.cadence", MacroFamily.KINEMATIC,
+            "etherwarp.cadence", MacroFamily.PROFILE_A,
             net.macrodetector.model.MacroCategory.ETHERWARP, 92.0, 0.95, "mode=chain-sneak", false
         );
         PlayerAssessment a = new PlayerAssessment(
             UUID.randomUUID(), "Zame8_", 92.0, 0.0, 92.0,
-            MacroFamily.KINEMATIC, net.macrodetector.model.MacroCategory.ETHERWARP,
-            java.util.List.of(hit), 200, 200L
+            MacroFamily.PROFILE_A, net.macrodetector.model.MacroCategory.ETHERWARP,
+            java.util.List.of(hit), 200, 200L, true, "x", 1, 0
         );
         String plain = a.formatPlainAlert();
         String expected = "[+] Player Zame8_ might be macroing (Etherwarp)";
         boolean ok = expected.equals(plain)
             && a.formatChatAlert().replaceAll("§.", "").equals(expected)
-            && !plain.toLowerCase(Locale.ROOT).contains("kinematic")
-            && !plain.toLowerCase(Locale.ROOT).contains("heuristic");
+            && !plain.toLowerCase(Locale.ROOT).contains("motion")
+            && !plain.toLowerCase(Locale.ROOT).contains("secondary");
         System.out.printf(Locale.ROOT, "[%s] ChatAlertFormat              %s%n", ok ? "PASS" : "FAIL", plain);
         return ok;
     }
@@ -187,19 +208,10 @@ public final class MonteCarloVerificationTest {
     private static boolean testTemporalDecay() {
         DetectionEngine engine = new DetectionEngine(new DetectorConfig());
         UUID id = UUID.randomUUID();
-        long t = 1;
-        // Generate Zealot 30t sneaks around t=1..220
-        for (int pulse = 0; pulse < 4; pulse++) {
-            for (int s = 0; s < 30; s++) {
-                engine.recordSample(id, "DecayTest", sample(t++, 0, 70, 0, 0, 0, 0, 0f, 0f, true, true, false, false, false));
-            }
-            for (int g = 0; g < 30; g++) {
-                engine.recordSample(id, "DecayTest", sample(t++, 0, 70, 0, 0, 0, 0, 0f, 0f, true, false, false, false, false));
-            }
-        }
-        PlayerAssessment fresh = engine.evaluateTrack(engine.getTrack(id), t);
-        PlayerAssessment mid = engine.evaluateTrack(engine.getTrack(id), t + 8400L);
-        PlayerAssessment old = engine.evaluateTrack(engine.getTrack(id), t + 12500L);
+        long endTick = recordRotationFixture(engine, id, "DecayTest", new Random(4242L), false, 0.0);
+        PlayerAssessment fresh = engine.evaluateTrack(engine.getTrack(id), endTick);
+        PlayerAssessment mid = engine.evaluateTrack(engine.getTrack(id), endTick + 8400L);
+        PlayerAssessment old = engine.evaluateTrack(engine.getTrack(id), endTick + 12500L);
         boolean ok = fresh.overallScore() >= 85.0
             && mid.overallScore() < fresh.overallScore() * 0.70
             && old.overallScore() <= fresh.overallScore() * 0.30;
@@ -229,8 +241,6 @@ public final class MonteCarloVerificationTest {
         return ok;
     }
 
-    // --- Helpers ---
-
     private static float quantize(float deg) {
         return (float) (Math.round(deg / QUANT_STEP) * QUANT_STEP);
     }
@@ -247,19 +257,22 @@ public final class MonteCarloVerificationTest {
         );
     }
 
-    // --- Kinematic Monte-Carlo Simulators ---
-
-    private static PlayerAssessment simKinematicRotFull(Random rng) {
-        return simKinematicRot(rng, false, 0.0);
+    private static PlayerAssessment simMotionRotFull(Random rng) {
+        return simMotionRot(rng, false, 0.0);
     }
 
-    private static PlayerAssessment simKinematicRotQuantDrop(Random rng) {
-        return simKinematicRot(rng, true, 0.10);
+    private static PlayerAssessment simMotionRotQuantDrop(Random rng) {
+        return simMotionRot(rng, true, 0.10);
     }
 
-    private static PlayerAssessment simKinematicRot(Random rng, boolean quantized, double dropProb) {
+    private static PlayerAssessment simMotionRot(Random rng, boolean quantized, double dropProb) {
         DetectionEngine engine = new DetectionEngine(new DetectorConfig());
         UUID id = UUID.randomUUID();
+        long endTick = recordRotationFixture(engine, id, "T_Rot", rng, quantized, dropProb);
+        return engine.evaluateTrack(engine.getTrack(id), endTick);
+    }
+
+    private static long recordRotationFixture(DetectionEngine engine, UUID id, String name, Random rng, boolean quantized, double dropProb) {
         double sens = 0.35 + rng.nextDouble() * 0.45;
         double f = sens * 0.6 + 0.2;
         double gcd = f * f * f * 8.0 * 0.15;
@@ -276,9 +289,9 @@ public final class MonteCarloVerificationTest {
         long t = 1;
 
         for (int turnIdx = 0; turnIdx < 5; turnIdx++) {
-            // Settle 8 ticks between turns
+
             for (int w = 0; w < 8; w++) {
-                engine.recordSample(id, "T_Rot", sample(t++, 0, 70, 0, 0, 0, 0, lastSentYaw, lastSentPitch, true, false, false, false, false));
+                engine.recordSample(id, name, sample(t++, 0, 70, 0, 0, 0, 0, lastSentYaw, lastSentPitch, true, false, false, false, false));
             }
             float targetYaw = TickSample.wrapDegrees(yaw + (rng.nextBoolean() ? 1 : -1) * (45f + rng.nextFloat() * 90f));
             float targetPitch = (float) MathUtil.clamp(pitch + (rng.nextBoolean() ? 1 : -1) * (15f + rng.nextFloat() * 35f), -75.0, 75.0);
@@ -292,8 +305,8 @@ public final class MonteCarloVerificationTest {
                 double tot = remY + remP;
                 if (tot < gcd) break;
 
-                double accY = MathUtil.kinematicAcc(remY, true, prof[0], prof[1]);
-                double accP = MathUtil.kinematicAcc(remP, false, prof[0], prof[1]);
+                double accY = MathUtil.motionAcc(remY, true, prof[0], prof[1]);
+                double accP = MathUtil.motionAcc(remP, false, prof[0], prof[1]);
                 double rawY = accY * (remY / tot) * comp * user * rnd * 24.0;
                 double rawP = accP * (remP / tot) * comp * user * rnd * 24.0;
                 double stepY = gcd * Math.max(1L, Math.round(rawY));
@@ -310,7 +323,6 @@ public final class MonteCarloVerificationTest {
                     pitch = targetPitch;
                 }
 
-                // Simulate random 1-tick network packet drops (never drop 2 in a row)
                 boolean dropNow = quantized && dropProb > 0.0 && !droppedLast && step > 0 && rng.nextDouble() < dropProb;
                 if (!dropNow) {
                     lastSentYaw = quantized ? quantize(yaw) : yaw;
@@ -319,21 +331,21 @@ public final class MonteCarloVerificationTest {
                 } else {
                     droppedLast = true;
                 }
-                engine.recordSample(id, "T_Rot", sample(t++, 0, 70, 0, 0, 0, 0, lastSentYaw, lastSentPitch, true, false, false, false, false));
+                engine.recordSample(id, name, sample(t++, 0, 70, 0, 0, 0, 0, lastSentYaw, lastSentPitch, true, false, false, false, false));
                 if (remY <= stepY && remP <= stepP) break;
             }
-            // Flush dropped final packet
+
             lastSentYaw = quantized ? quantize(yaw) : yaw;
             lastSentPitch = quantized ? quantize(pitch) : pitch;
-            engine.recordSample(id, "T_Rot", sample(t++, 0, 70, 0, 0, 0, 0, lastSentYaw, lastSentPitch, true, false, false, false, false));
+            engine.recordSample(id, name, sample(t++, 0, 70, 0, 0, 0, 0, lastSentYaw, lastSentPitch, true, false, false, false, false));
         }
         for (int w = 0; w < 6; w++) {
-            engine.recordSample(id, "T_Rot", sample(t++, 0, 70, 0, 0, 0, 0, lastSentYaw, lastSentPitch, true, false, false, false, false));
+            engine.recordSample(id, name, sample(t++, 0, 70, 0, 0, 0, 0, lastSentYaw, lastSentPitch, true, false, false, false, false));
         }
-        return engine.evaluateTrack(engine.getTrack(id), t);
+        return t;
     }
 
-    private static PlayerAssessment simKinematicWiggle(Random rng) {
+    private static PlayerAssessment simMotionWiggle(Random rng) {
         DetectionEngine engine = new DetectionEngine(new DetectorConfig());
         UUID id = UUID.randomUUID();
         float baseYaw = 90.0f;
@@ -368,7 +380,7 @@ public final class MonteCarloVerificationTest {
         return engine.evaluateTrack(engine.getTrack(id), t);
     }
 
-    private static PlayerAssessment simKinematicGhostHeal(Random rng) {
+    private static PlayerAssessment simMotionGhostHeal(Random rng) {
         DetectionEngine engine = new DetectionEngine(new DetectorConfig());
         UUID id = UUID.randomUUID();
         long t = 1;
@@ -384,7 +396,7 @@ public final class MonteCarloVerificationTest {
             ));
             t++;
         }
-        // Swap to Hyperion before pitching down to [75, 85)
+
         float targetPitch = 75.5f + rng.nextFloat() * 8.5f;
         int steps = 4 + rng.nextInt(4);
         for (int s = 1; s <= steps; s++) {
@@ -396,14 +408,14 @@ public final class MonteCarloVerificationTest {
             ));
             t++;
         }
-        // Right-click Hyperion + restore original weapon
+
         engine.recordSample(id, "T_Heal", new TickSample(
             t, t * 50L, x, y, z, 0, 0, 0, quantize(baseYaw), quantize(targetPitch),
             true, false, false, true, 1, true, "minecraft:iron_sword",
             false, 0, 0, false, false, Double.NaN, Double.NaN, Double.NaN
         ));
         t++;
-        // Also add 4 exact 90-deg Hyperion bursts
+
         for (int b = 0; b < 5; b++) {
             int delay = 5 + rng.nextInt(3);
             for (int w = 0; w < delay; w++) {
@@ -416,7 +428,7 @@ public final class MonteCarloVerificationTest {
                 t++;
             }
         }
-        // Restore weapon & pitch up
+
         for (int r = 1; r <= 4; r++) {
             float p = 90.0f - (90.0f - basePitch) * (r / 4.0f);
             engine.recordSample(id, "T_Heal", new TickSample(
@@ -429,7 +441,7 @@ public final class MonteCarloVerificationTest {
         return engine.evaluateTrack(engine.getTrack(id), t);
     }
 
-    private static PlayerAssessment simKinematicEtherwarp(Random rng) {
+    private static PlayerAssessment simMotionEtherwarp(Random rng) {
         DetectionEngine engine = new DetectionEngine(new DetectorConfig());
         UUID id = UUID.randomUUID();
         double x = 0, y = 70, z = 0;
@@ -451,21 +463,21 @@ public final class MonteCarloVerificationTest {
             z += look[2] * dist;
             engine.recordSample(id, "T_EW", sample(t++, x, y, z, 0, 0, 0, yaw, quantize(pitch), true, true, false, false, false));
         }
-        // Release sneak at end of chain
+
         for (int i = 0; i < 4; i++) {
             engine.recordSample(id, "T_EW", sample(t++, x, y, z, 0, 0, 0, yaw, quantize(pitch), true, false, false, false, false));
         }
         return engine.evaluateTrack(engine.getTrack(id), t);
     }
 
-    private static PlayerAssessment simKinematicFishing(Random rng) {
+    private static PlayerAssessment simMotionFishing(Random rng) {
         DetectionEngine engine = new DetectionEngine(new DetectorConfig());
         UUID id = UUID.randomUUID();
         boolean useStand = rng.nextBoolean();
-        int base = 3 + rng.nextInt(2); // 3 or 4
+        int base = 3 + rng.nextInt(2);
         long t = 1;
         for (int c = 0; c < 6; c++) {
-            // Cast-fall 5 ticks then settle 20 ticks
+
             double hy = 65.0;
             for (int f = 0; f < 5; f++) {
                 hy -= 0.35;
@@ -483,7 +495,7 @@ public final class MonteCarloVerificationTest {
                 ));
                 t++;
             }
-            int react = base + rng.nextInt(3); // exact {base, base+1, base+2}
+            int react = base + rng.nextInt(3);
             for (int r = 0; r < react; r++) {
                 boolean standNow = useStand && r >= 0;
                 double dy = (!useStand && r == 0) ? -0.18 : 0.0;
@@ -505,10 +517,10 @@ public final class MonteCarloVerificationTest {
         return engine.evaluateTrack(engine.getTrack(id), t);
     }
 
-    private static PlayerAssessment simKinematicAutoKiller(Random rng) {
+    private static PlayerAssessment simMotionAutoKiller(Random rng) {
         DetectionEngine engine = new DetectionEngine(new DetectorConfig());
         UUID id = UUID.randomUUID();
-        long msPerTick = 50L + rng.nextInt(10); // 17-20 TPS
+        long msPerTick = 50L + rng.nextInt(10);
         long t = 1;
         long ms = 0L;
         long nextSwingMs = 150L;
@@ -540,26 +552,25 @@ public final class MonteCarloVerificationTest {
         return engine.evaluateTrack(engine.getTrack(id), t);
     }
 
-    private static PlayerAssessment simKinematicZealot(Random rng) {
+    private static PlayerAssessment simMotionZealot(Random rng) {
         DetectionEngine engine = new DetectionEngine(new DetectorConfig());
         UUID id = UUID.randomUUID();
         long t = 1;
-        boolean sneaking = false;
-        // Run 40 cycles of 30t (= 60 seconds) so p=0.3 produces >= 4 sneak pulses cleanly
-        for (int c = 0; c < 40; c++) {
-            if (sneaking) {
-                sneaking = false;
-            } else if (rng.nextDouble() < 0.30 || c == 2 || c == 8 || c == 14 || c == 20) {
-                sneaking = true;
+        int offset = rng.nextInt(10);
+        for (int i = 0; i < 6; i++) {
+            int dur = 20 + ((offset + i) % 10);
+            for (int k = 0; k < dur; k++) {
+                engine.recordSample(id, "T_Zeal", sample(t++, 0, 70, 0, 0, 0, 0, 20f, 0f, true, true, false, false, false));
             }
-            for (int k = 0; k < 30; k++) {
-                engine.recordSample(id, "T_Zeal", sample(t++, 0, 70, 0, 0, 0, 0, 20f, 0f, true, sneaking, false, false, false));
+            int gap = 20 + rng.nextInt(15);
+            for (int k = 0; k < gap; k++) {
+                engine.recordSample(id, "T_Zeal", sample(t++, 0, 70, 0, 0, 0, 0, 20f, 0f, true, false, false, false, false));
             }
         }
         return engine.evaluateTrack(engine.getTrack(id), t);
     }
 
-    private static PlayerAssessment simKinematicDelayTimer(Random rng) {
+    private static PlayerAssessment simMotionDelayTimer(Random rng) {
         DetectionEngine engine = new DetectionEngine(new DetectorConfig());
         UUID id = UUID.randomUUID();
         long t = 1;
@@ -571,7 +582,7 @@ public final class MonteCarloVerificationTest {
             boolean sw = false;
             if (ms >= nextMs) {
                 sw = true;
-                long d = 240L + rng.nextInt(90); // Hyperion normal 240-330ms
+                long d = 240L + rng.nextInt(90);
                 if (rng.nextDouble() < spikeProb) {
                     d *= 2L;
                 }
@@ -586,7 +597,7 @@ public final class MonteCarloVerificationTest {
         return engine.evaluateTrack(engine.getTrack(id), t);
     }
 
-    private static PlayerAssessment simKinematicFarming(Random rng) {
+    private static PlayerAssessment simMotionFarming(Random rng) {
         DetectionEngine engine = new DetectionEngine(new DetectorConfig());
         UUID id = UUID.randomUUID();
         float[][] crops = {{90f, 0f}, {180f, 8f}, {0f, -45f}, {125f, 40f}, {45f, 0f}};
@@ -618,9 +629,7 @@ public final class MonteCarloVerificationTest {
         return engine.evaluateTrack(engine.getTrack(id), t);
     }
 
-    // --- Heuristic Monte-Carlo Simulators ---
-
-    private static PlayerAssessment simHeuristicBezier(Random rng) {
+    private static PlayerAssessment simSecondaryCurve(Random rng) {
         DetectionEngine engine = new DetectionEngine(new DetectorConfig());
         UUID id = UUID.randomUUID();
         float yaw = 0f, pitch = 10f;
@@ -649,7 +658,7 @@ public final class MonteCarloVerificationTest {
         return engine.evaluateTrack(engine.getTrack(id), t);
     }
 
-    private static PlayerAssessment simHeuristicMiner(Random rng) {
+    private static PlayerAssessment simSecondaryMiner(Random rng) {
         DetectionEngine engine = new DetectionEngine(new DetectorConfig());
         UUID id = UUID.randomUUID();
         double x = 100, y = 40, z = 100;
@@ -677,7 +686,7 @@ public final class MonteCarloVerificationTest {
         return engine.evaluateTrack(engine.getTrack(id), t);
     }
 
-    private static PlayerAssessment simHeuristicFarmer(Random rng) {
+    private static PlayerAssessment simSecondaryFarmer(Random rng) {
         DetectionEngine engine = new DetectionEngine(new DetectorConfig());
         UUID id = UUID.randomUUID();
         float yaw = quantize(rng.nextBoolean() ? 45f : -135f);
@@ -687,7 +696,7 @@ public final class MonteCarloVerificationTest {
         long t = 1;
         for (int i = 1; i <= 180; i++) {
             if (i % 45 == 0) dir = -dir;
-            boolean pause = (i % 45 >= 42); // exact 3-tick dwell every row
+            boolean pause = (i % 45 >= 42);
             double vx = pause ? 0.0 : dir * 0.24;
             double vz = pause ? 0.0 : dir * 0.14;
             x += vx;
@@ -696,8 +705,6 @@ public final class MonteCarloVerificationTest {
         }
         return engine.evaluateTrack(engine.getTrack(id), t);
     }
-
-    // --- Hard Adversarial Legit Human Simulators ---
 
     private static PlayerAssessment simLegitGeneral(Random rng) {
         DetectionEngine engine = new DetectionEngine(new DetectorConfig());
@@ -734,13 +741,13 @@ public final class MonteCarloVerificationTest {
         for (int i = 1; i <= 280; i++) {
             if (i == nextRev) {
                 dir = -dir;
-                pauseRem = rng.nextInt(4); // fast realistic human 0..3t key swap
+                pauseRem = rng.nextInt(4);
                 nextRev = i + 40 + rng.nextInt(25);
             }
             double vz = pauseRem > 0 ? 0.0 : dir * 0.28;
             if (pauseRem > 0) pauseRem--;
             z += vz;
-            // Occasional slight hand bump on mouse
+
             float curY = (rng.nextDouble() < 0.01) ? TickSample.wrapDegrees(yaw + (float) (rng.nextGaussian() * 0.6)) : yaw;
             engine.recordSample(id, "LegitGarden", sample(t++, x, y, z, 0, 0, vz, quantize(curY), quantize(pitch), true, false, false, true, i % 6 == 0));
         }
@@ -751,7 +758,7 @@ public final class MonteCarloVerificationTest {
         DetectionEngine engine = new DetectionEngine(new DetectorConfig());
         UUID id = UUID.randomUUID();
         boolean throttled = rng.nextBoolean();
-        double cps = 6.5 + rng.nextDouble() * 7.5; // 6.5-14 CPS
+        double cps = 6.5 + rng.nextDouble() * 7.5;
         long t = 1;
         long ms = 0L;
         long nextClick = 100L;
@@ -796,7 +803,7 @@ public final class MonteCarloVerificationTest {
                 ));
                 t++;
             }
-            // Log-normal human reaction time: 200..550ms -> 4..11 ticks
+
             int react = Math.max(4, Math.min(13, (int) Math.round(Math.exp(Math.log(6.5) + rng.nextGaussian() * 0.35))));
             for (int r = 0; r < react; r++) {
                 engine.recordSample(id, "LegitFish", new TickSample(
@@ -824,7 +831,7 @@ public final class MonteCarloVerificationTest {
         float yaw = 0f, pitch = 10f;
         long t = 1;
         for (int blk = 0; blk < 7; blk++) {
-            // Human flick with slight overshoot & variable speed
+
             double dY = (rng.nextBoolean() ? 1 : -1) * (18.0 + rng.nextDouble() * 45.0);
             double dP = (rng.nextBoolean() ? 1 : -1) * (6.0 + rng.nextDouble() * 20.0);
             int dur = 3 + rng.nextInt(6);
@@ -835,10 +842,10 @@ public final class MonteCarloVerificationTest {
                 pitch = (float) MathUtil.clamp(pitch + dP / dur + rng.nextGaussian() * 1.0, -75.0, 75.0);
                 engine.recordSample(id, "LegitMine", sample(t++, x, y, z, 0, 0, 0, quantize(yaw), quantize(pitch), true, false, false, true, s % 6 == 0));
             }
-            // Human micro-correction back after overshoot
+
             yaw = TickSample.wrapDegrees((float) (yaw - Math.signum(dY) * oversh));
             engine.recordSample(id, "LegitMine", sample(t++, x, y, z, 0, 0, 0, quantize(yaw), quantize(pitch), true, false, false, true, false));
-            int breakDur = 9 + rng.nextInt(12); // human break + reaction variance
+            int breakDur = 9 + rng.nextInt(12);
             for (int m = 0; m < breakDur; m++) {
                 yaw = TickSample.wrapDegrees((float) (yaw + rng.nextGaussian() * 0.4));
                 engine.recordSample(id, "LegitMine", sample(t++, x, y, z, 0, 0, 0, quantize(yaw), quantize(pitch), true, false, false, true, m % 6 == 0));
@@ -854,7 +861,7 @@ public final class MonteCarloVerificationTest {
         float yaw = 0f, pitch = 0f;
         long t = 1;
         for (int w = 0; w < 4; w++) {
-            // Walk around + look noisily
+
             int walkTicks = 15 + rng.nextInt(30);
             for (int i = 0; i < walkTicks; i++) {
                 yaw = TickSample.wrapDegrees((float) (yaw + rng.nextGaussian() * 6.0));
@@ -863,7 +870,7 @@ public final class MonteCarloVerificationTest {
                 x += vx;
                 engine.recordSample(id, "LegitEW", sample(t++, x, y, z, vx, 0, 0, quantize(yaw), quantize(pitch), true, false, true, false, false));
             }
-            // Brief manual sneak 2..9 ticks, warp, release sneak, pause 6..15 ticks before next turn
+
             int sn = 2 + rng.nextInt(8);
             for (int s = 0; s < sn; s++) {
                 engine.recordSample(id, "LegitEW", sample(t++, x, y, z, 0, 0, 0, quantize(yaw), quantize(pitch), true, true, false, false, false));
@@ -902,5 +909,241 @@ public final class MonteCarloVerificationTest {
             engine.recordSample(id, "LegitFZ", sample(t++, x, y, z, 0.15, 0, 0.10, quantize(yaw), quantize(pitch), true, sneaking, !sneaking, sw, sw));
         }
         return engine.evaluateTrack(engine.getTrack(id), t);
+    }
+
+    private static long recordHealFixture(DetectionEngine engine, UUID id, String name, long startTick, float baseYaw, float basePitch) {
+        long t = startTick;
+        for (int h = 0; h < 2; h++) {
+            for (int i = 0; i < 12; i++) {
+                engine.recordSample(id, name, new TickSample(
+                    t, t * 50L, 0, 70, 0, 0, 0, 0, baseYaw, basePitch,
+                    true, false, false, i % 4 == 0, i % 4 == 0 ? 1 : 0, i % 4 == 0, "minecraft:diamond_sword",
+                    false, 0, 0, false, false, Double.NaN, Double.NaN, Double.NaN
+                ));
+                t++;
+            }
+            float targetPitch = 80.0f;
+            int steps = 5;
+            for (int s = 1; s <= steps; s++) {
+                float p = basePitch + (targetPitch - basePitch) * ((float) s / steps);
+                engine.recordSample(id, name, new TickSample(
+                    t, t * 50L, 0, 70, 0, 0, 0, 0, baseYaw, p,
+                    true, false, false, false, 0, false, "minecraft:iron_sword",
+                    false, 0, 0, false, false, Double.NaN, Double.NaN, Double.NaN
+                ));
+                t++;
+            }
+            engine.recordSample(id, name, new TickSample(
+                t, t * 50L, 0, 70, 0, 0, 0, 0, baseYaw, targetPitch,
+                true, false, false, true, 1, true, "minecraft:iron_sword",
+                false, 0, 0, false, false, Double.NaN, Double.NaN, Double.NaN
+            ));
+            t++;
+            for (int r = 1; r <= 4; r++) {
+                float p = targetPitch + (basePitch - targetPitch) * (r / 4.0f);
+                engine.recordSample(id, name, new TickSample(
+                    t, t * 50L, 0, 70, 0, 0, 0, 0, baseYaw, p,
+                    true, false, false, false, 0, false, "minecraft:diamond_sword",
+                    false, 0, 0, false, false, Double.NaN, Double.NaN, Double.NaN
+                ));
+                t++;
+            }
+            for (int w = 0; w < 8; w++) {
+                engine.recordSample(id, name, new TickSample(
+                    t, t * 50L, 0, 70, 0, 0, 0, 0, baseYaw, basePitch,
+                    true, false, false, false, 0, false, "minecraft:diamond_sword",
+                    false, 0, 0, false, false, Double.NaN, Double.NaN, Double.NaN
+                ));
+                t++;
+            }
+        }
+        return t;
+    }
+
+    private static boolean testFlagRuleComposite() {
+        DetectionEngine singleEngine = new DetectionEngine(new DetectorConfig());
+        UUID singleId = UUID.randomUUID();
+        long singleEnd = recordRotationFixture(singleEngine, singleId, "SinglePrimary", new Random(777L), false, 0.0);
+        PlayerAssessment single = singleEngine.evaluateTrack(singleEngine.getTrack(singleId), singleEnd);
+        boolean singleOk = !single.isFlagged(65.0)
+            && single.overallScore() >= 80.0
+            && single.profileAMechanismCount() == 1;
+
+        DetectionEngine compEngine = new DetectionEngine(new DetectorConfig());
+        UUID compId = UUID.randomUUID();
+        long compEnd = recordRotationFixture(compEngine, compId, "TwoPrimary", new Random(778L), false, 0.0);
+        compEnd = recordHealFixture(compEngine, compId, "TwoPrimary", compEnd, 90.0f, 5.0f);
+        PlayerAssessment comp = compEngine.evaluateTrack(compEngine.getTrack(compId), compEnd);
+        boolean compOk = comp.isFlagged(65.0)
+            && comp.overallScore() >= 65.0
+            && comp.profileAMechanismCount() >= 2
+            && !comp.flagReason().isEmpty();
+        boolean ok = singleOk && compOk;
+        System.out.printf(
+            Locale.ROOT,
+            "[%s] FlagRuleSingleVsComposite    single=%.1f%%(mechs=%d,flag=%s) comp=%.1f%%(mechs=%d,flag=%s)%n",
+            ok ? "PASS" : "FAIL", single.overallScore(), single.profileAMechanismCount(), single.isFlagged(65.0),
+            comp.overallScore(), comp.profileAMechanismCount(), comp.isFlagged(65.0)
+        );
+        return ok;
+    }
+
+    private static long recordBellTurns(DetectionEngine engine, UUID id, String name, Random rng, boolean quantized, double[] sigmas) {
+        long t = 1;
+        float yaw = 0f;
+        float pitch = 0f;
+        double z = 2.5758293035489;
+        for (int k = 0; k < sigmas.length; k++) {
+            for (int w = 0; w < 10; w++) {
+                engine.recordSample(id, name, sample(t++, 0, 70, 0, 0, 0, 0, quantized ? quantize(yaw) : yaw, pitch, true, false, false, false, false));
+            }
+            double sigma = sigmas[k];
+            int n = 12 + (k % 2) * 2;
+            int m = n - 1;
+            double duration = m * 0.05;
+            double cached = duration / (2.0 * Math.sinh(z * sigma));
+            double next = -cached * Math.exp(-z * sigma);
+            double[] v = new double[m];
+            double sum = 0.0;
+            for (int i = 0; i < m; i++) {
+                double tt = (i + 0.5) * 0.05;
+                double value = tt - next;
+                double y = (Math.log(value) - Math.log(cached)) / sigma;
+                v[i] = Math.exp(-0.5 * y * y) / (Math.sqrt(2.0 * Math.PI) * sigma * value) / 0.99;
+                sum += v[i];
+            }
+            double totalDeg = 85.0 + 20.0 * (k % 3);
+            double dir = (k % 2 == 0) ? 1.0 : -1.0;
+            for (int i = 0; i < m; i++) {
+                yaw = TickSample.wrapDegrees((float) (yaw + dir * totalDeg * (v[i] / sum)));
+                engine.recordSample(id, name, sample(t++, 0, 70, 0, 0, 0, 0, quantized ? quantize(yaw) : yaw, pitch, true, false, false, false, false));
+            }
+            yaw = TickSample.wrapDegrees((float) (yaw + dir * 1.2));
+            engine.recordSample(id, name, sample(t++, 0, 70, 0, 0, 0, 0, quantized ? quantize(yaw) : yaw, pitch, true, false, false, false, false));
+            for (int w = 0; w < 8; w++) {
+                engine.recordSample(id, name, sample(t++, 0, 70, 0, 0, 0, 0, quantized ? quantize(yaw) : yaw, pitch, true, false, false, false, false));
+            }
+        }
+        return t;
+    }
+
+    private static boolean testVelocityBellFixture() {
+        DetectionEngine engine = new DetectionEngine(new DetectorConfig());
+        UUID id = UUID.randomUUID();
+        double[] sigmas = {0.15, 0.22, 0.28, 0.34};
+        long end = recordBellTurns(engine, id, "CurveBell", new Random(31337L), false, sigmas);
+        PlayerAssessment a = engine.evaluateTrack(engine.getTrack(id), end);
+        boolean hit = false;
+        for (CheckHit h : a.hits()) {
+            if (h.checkId().equals("rotation.curve_profile") && h.tier() == EvidenceTier.PRIMARY_EXACT) {
+                hit = true;
+            }
+        }
+        boolean ok = hit && a.secondaryScore() >= 50.0 && !a.isFlagged(65.0);
+        System.out.printf(Locale.ROOT, "[%s] VelocityBellFixture      score=%.1f%% hit=%s top=%s%n",
+            ok ? "PASS" : "FAIL", a.overallScore(), hit, a.topEvidence());
+        return ok;
+    }
+
+    private static long recordLatticeTurns(DetectionEngine engine, UUID id, String name, Random rng, double step, int[] multiples, boolean quantized) {
+        long t = 1;
+        float yaw = 0f;
+        float pitch = 0f;
+        for (int k = 0; k < multiples.length; k++) {
+            for (int w = 0; w < 10; w++) {
+                engine.recordSample(id, name, sample(t++, 0, 70, 0, 0, 0, 0, quantized ? quantize(yaw) : yaw, pitch, true, false, false, false, false));
+            }
+            double total = multiples[k] * step;
+            int n = 8;
+            double[] steps = new double[n];
+            double acc = 0.0;
+            for (int i = 0; i < n - 1; i++) {
+                int whole = 8 + rng.nextInt(20);
+                double frac = 0.30 + rng.nextDouble() * 0.40;
+                double s = (whole + frac) * step;
+                steps[i] = s;
+                acc += s;
+            }
+            steps[n - 1] = total - acc;
+            if (steps[n - 1] < step * 4.0) {
+                steps[n - 1] = step * 4.0;
+            }
+            for (int i = 0; i < n; i++) {
+                yaw = TickSample.wrapDegrees((float) (yaw + steps[i]));
+                engine.recordSample(id, name, sample(t++, 0, 70, 0, 0, 0, 0, quantized ? quantize(yaw) : yaw, pitch, true, false, false, false, false));
+            }
+            for (int w = 0; w < 8; w++) {
+                engine.recordSample(id, name, sample(t++, 0, 70, 0, 0, 0, 0, quantized ? quantize(yaw) : yaw, pitch, true, false, false, false, false));
+            }
+        }
+        return t;
+    }
+
+    private static boolean testEndpointLatticeFixture() {
+        DetectionEngine engine = new DetectionEngine(new DetectorConfig());
+        UUID id = UUID.randomUUID();
+        double step = 0.075;
+        int[] mult = {203, 211, 223, 229};
+        long end = recordLatticeTurns(engine, id, "Lattice", new Random(5150L), step, mult, false);
+        PlayerAssessment a = engine.evaluateTrack(engine.getTrack(id), end);
+        boolean hit = false;
+        for (CheckHit h : a.hits()) {
+            if (h.checkId().equals("rotation.endpoint_snap") && h.tier() == EvidenceTier.PRIMARY_EXACT) {
+                hit = true;
+            }
+        }
+        boolean ok = hit && a.secondaryScore() >= 50.0 && !a.isFlagged(65.0);
+        System.out.printf(Locale.ROOT, "[%s] EndpointLatticeFixture      score=%.1f%% hit=%s top=%s%n",
+            ok ? "PASS" : "FAIL", a.overallScore(), hit, a.topEvidence());
+        return ok;
+    }
+
+    private static boolean testVelocityBellRejections() {
+        DetectionEngine humanEngine = new DetectionEngine(new DetectorConfig());
+        UUID humanId = UUID.randomUUID();
+        float yaw = 0f, pitch = 10f;
+        long t = 1;
+        for (int turn = 0; turn < 6; turn++) {
+            for (int w = 0; w < 10; w++) {
+                humanEngine.recordSample(humanId, "HumanEase", sample(t++, 0, 70, 0, 0, 0, 0, quantize(yaw), quantize(pitch), true, false, false, false, false));
+            }
+            float startY = yaw, startP = pitch;
+            double dY = (turn % 2 == 0 ? 1 : -1) * (55.0 + turn * 7.0);
+            double dP = (turn % 2 == 0 ? -1 : 1) * (12.0 + turn * 2.0);
+            int dur = 8 + (turn % 3);
+            for (int s = 1; s <= dur; s++) {
+                double u = (double) s / dur;
+                double ease = 3.0 * u * u - 2.0 * u * u * u;
+                yaw = TickSample.wrapDegrees((float) (startY + dY * ease));
+                pitch = (float) MathUtil.clamp(startP + dP * ease, -70.0, 70.0);
+                humanEngine.recordSample(humanId, "HumanEase", sample(t++, 0, 70, 0, 0, 0, 0, quantize(yaw), quantize(pitch), true, false, false, false, false));
+            }
+        }
+        for (int w = 0; w < 8; w++) {
+            humanEngine.recordSample(humanId, "HumanEase", sample(t++, 0, 70, 0, 0, 0, 0, quantize(yaw), quantize(pitch), true, false, false, false, false));
+        }
+        PlayerAssessment human = humanEngine.evaluateTrack(humanEngine.getTrack(humanId), t);
+        boolean humanNoCurve = true;
+        boolean humanNoLattice = true;
+        for (CheckHit h : human.hits()) {
+            if (h.checkId().equals("rotation.curve_profile")) humanNoCurve = false;
+            if (h.checkId().equals("rotation.endpoint_snap")) humanNoLattice = false;
+        }
+
+        DetectionEngine qEngine = new DetectionEngine(new DetectorConfig());
+        UUID qId = UUID.randomUUID();
+        long qEnd = recordLatticeTurns(qEngine, qId, "LatticeQ", new Random(5151L), 0.075, new int[]{203, 211, 223, 229}, true);
+        PlayerAssessment q = qEngine.evaluateTrack(qEngine.getTrack(qId), qEnd);
+        boolean qNoLattice = true;
+        for (CheckHit h : q.hits()) {
+            if (h.checkId().equals("rotation.endpoint_snap")) qNoLattice = false;
+        }
+
+        boolean ok = humanNoCurve && humanNoLattice && qNoLattice
+            && human.overallScore() < 40.0 && q.overallScore() < 40.0 && !q.isFlagged(65.0);
+        System.out.printf(Locale.ROOT, "[%s] VelocityBellRejections          human=%.1f%%(A=%.1f,B=%.1f,curve=%s,top=%s) quantized=%.1f%%(lattice=%s)%n",
+            ok ? "PASS" : "FAIL", human.overallScore(), human.profileAScore(), human.profileBScore(),
+            humanNoCurve, human.topEvidence(), q.overallScore(), qNoLattice);
+        return ok;
     }
 }

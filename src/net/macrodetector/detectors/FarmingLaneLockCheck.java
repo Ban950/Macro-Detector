@@ -11,18 +11,8 @@ import net.macrodetector.model.TickSample;
 import net.macrodetector.telemetry.EventTrack;
 import net.macrodetector.telemetry.PlayerTrack;
 
-/**
- * 1:1 source-verified detector for Kinematic 4.1.17-beta Garden Farming scripts:
- * - Supports all 14 verified Kinematic crop (yawOffsetFromCardinal, pitch) profiles.
- * - Uses circular yaw mean & stdDev to eliminate +/-180 deg wrap artifacts.
- * - Legit-Farmer FP Guard: locked yaw/pitch + straight movement + continuous swing ALONE
- *   never flags (legit Hypixel Garden players lift their mouse / use keybinds). Requires at
- *   least one Kinematic-specific dynamic invariant: RowDirectionChangeHelper tight pause windows,
- *   Cocoa sneak-on-row-switch, OrganicKeyReleaseHelper 0-5t release-repress dips, or
- *   SqueakyMousematController 0.05x realignment.
- */
 public final class FarmingLaneLockCheck implements MacroCheck {
-    // 14 verified Kinematic 4.1.17-beta crop profiles: {name, yawOffsetFromCardinalDeg, pitchCenterDeg, pitchTolDeg}
+
     private record CropProfile(String name, double yawOffsetDeg, double pitchDeg, double pitchTolDeg) {}
 
     private static final CropProfile[] CROP_PROFILES = {
@@ -48,10 +38,7 @@ public final class FarmingLaneLockCheck implements MacroCheck {
         return "farming.lane_lock";
     }
 
-    /**
-     * Checks whether (meanYaw, meanPitch) matches any of Kinematic 4.1.17-beta's verified crop profiles.
-     */
-    public static boolean matchesKinematicCropProfile(double meanYaw, double meanPitch, boolean quantized, double yawTol) {
+    public static boolean matchesMotionCropProfile(double meanYaw, double meanPitch, boolean quantized, double yawTol) {
         for (CropProfile cp : CROP_PROFILES) {
             double yErr = MathUtil.cardinalOffsetYawError(meanYaw, cp.yawOffsetDeg());
             double pErr = Math.abs(meanPitch - cp.pitchDeg());
@@ -67,11 +54,11 @@ public final class FarmingLaneLockCheck implements MacroCheck {
     public CheckHit evaluate(PlayerTrack track, DetectorConfig config) {
         int n = track.size();
         if (n < 80) {
-            return CheckHit.none(id(), MacroFamily.KINEMATIC, MacroCategory.FARMING);
+            return CheckHit.none(id(), MacroFamily.SHARED, MacroCategory.FARMING);
         }
 
         boolean quantized = track.isNetworkQuantized();
-        double yawTol = quantized ? Math.max(2.2, config.kinematicCardinalYawToleranceDeg + 0.8) : config.kinematicCardinalYawToleranceDeg + 0.6;
+        double yawTol = quantized ? Math.max(2.2, config.motionCardinalYawToleranceDeg + 0.8) : config.motionCardinalYawToleranceDeg + 0.6;
 
         double[] yaws = new double[n];
         double[] pitches = new double[n];
@@ -101,7 +88,7 @@ public final class FarmingLaneLockCheck implements MacroCheck {
         }
 
         if (movingTicks < 60) {
-            return CheckHit.none(id(), MacroFamily.KINEMATIC, MacroCategory.FARMING);
+            return CheckHit.none(id(), MacroFamily.SHARED, MacroCategory.FARMING);
         }
 
         double meanYaw = MathUtil.circularMeanDeg(yaws);
@@ -112,10 +99,9 @@ public final class FarmingLaneLockCheck implements MacroCheck {
         double swingRatio = (double) swingingTicks / n;
 
         if (axisRatio < 0.78 || yawStd > 2.5 || pitchStd > 2.5) {
-            return CheckHit.none(id(), MacroFamily.KINEMATIC, MacroCategory.FARMING);
+            return CheckHit.none(id(), MacroFamily.SHARED, MacroCategory.FARMING);
         }
 
-        // Match against all verified Kinematic crop target angle profiles
         CropProfile matchedProfile = null;
         double bestAngleErr = Double.MAX_VALUE;
         for (CropProfile cp : CROP_PROFILES) {
@@ -131,10 +117,9 @@ public final class FarmingLaneLockCheck implements MacroCheck {
             }
         }
         if (matchedProfile == null) {
-            return CheckHit.none(id(), MacroFamily.KINEMATIC, MacroCategory.FARMING);
+            return CheckHit.none(id(), MacroFamily.SHARED, MacroCategory.FARMING);
         }
 
-        // Legit-Farmer FP Guard: REQUIRE Kinematic-specific farming dynamics
         List<EventTrack.RowReversalEvent> reversals = track.eventTrack().rowReversals();
         List<Integer> reversalPauses = new ArrayList<>(reversals.size());
         List<Long> rowGaps = new ArrayList<>();
@@ -152,9 +137,6 @@ public final class FarmingLaneLockCheck implements MacroCheck {
             }
         }
 
-        // Fast 0..2t human A<->D keybind reversals ({0, 1, 1, 2}) are normal for legit Garden farmers.
-        // Mechanical pauses require either a robotic non-zero dwell (>= 2.0t avg, CV <= 0.16, std <= 0.55)
-        // OR >= 4 frame-perfect identical 0-tick reversals with uniform row lengths (rowGapCv <= 0.04).
         double pauseMean = MathUtil.meanList(reversalPauses);
         double pauseStd = MathUtil.stdDevList(reversalPauses);
         double pauseCv = MathUtil.coefficientOfVariation(reversalPauses);
@@ -167,11 +149,11 @@ public final class FarmingLaneLockCheck implements MacroCheck {
         boolean tightRowPauses = roboticNonZeroDwell || framePerfectZeroDwell;
         boolean hasCocoaSneak = sneakRowSwitches >= 2;
         boolean hasOrganicKeyDip = organicDipSwitches >= 2;
-        boolean hasMousematRealign = !track.eventTrack().realignmentEvents().isEmpty();
+        boolean hasRowAimRealign = !track.eventTrack().realignmentEvents().isEmpty();
 
-        if (!tightRowPauses && !hasCocoaSneak && !hasOrganicKeyDip && !hasMousematRealign) {
-            // Legit Hypixel Garden keybind farmer (mouse lifted / straight rows / human variable turnarounds)
-            return CheckHit.none(id(), MacroFamily.KINEMATIC, MacroCategory.FARMING);
+        if (!tightRowPauses && !hasCocoaSneak && !hasOrganicKeyDip && !hasRowAimRealign) {
+
+            return CheckHit.none(id(), MacroFamily.SHARED, MacroCategory.FARMING);
         }
 
         double score = 0.0;
@@ -182,15 +164,15 @@ public final class FarmingLaneLockCheck implements MacroCheck {
         if (tightRowPauses) score += 22.0;
         if (hasCocoaSneak) score += 14.0;
         if (hasOrganicKeyDip) score += 16.0;
-        if (hasMousematRealign) score += 16.0;
-        // Non-cardinal exact Kinematic crop angle (e.g. -26.57, +35/40, +/-30, +/-45) adds specificity
+        if (hasRowAimRealign) score += 16.0;
+
         if (Math.abs(matchedProfile.yawOffsetDeg()) > 1.0 || Math.abs(matchedProfile.pitchDeg()) > 10.0) {
             score += 8.0;
         }
         score = Math.min(100.0, score);
 
         int dynamicCount = (tightRowPauses ? 1 : 0) + (hasCocoaSneak ? 1 : 0)
-            + (hasOrganicKeyDip ? 1 : 0) + (hasMousematRealign ? 1 : 0);
+            + (hasOrganicKeyDip ? 1 : 0) + (hasRowAimRealign ? 1 : 0);
         double confidence = MathUtil.clamp(
             0.52 + reversals.size() * 0.09 + dynamicCount * 0.10,
             0.0, 0.96
@@ -201,6 +183,6 @@ public final class FarmingLaneLockCheck implements MacroCheck {
             matchedProfile.name(), yawStd, reversals.size(),
             sneakRowSwitches, organicDipSwitches, track.eventTrack().realignmentEvents().size()
         );
-        return new CheckHit(id(), MacroFamily.KINEMATIC, MacroCategory.FARMING, score, confidence, evidence);
+        return CheckHit.diagnostic(id(), MacroFamily.SHARED, MacroCategory.FARMING, score, confidence, evidence);
     }
 }

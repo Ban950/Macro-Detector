@@ -3,15 +3,6 @@ package net.macrodetector.telemetry;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-/**
- * Thread-safe per-entity raw packet telemetry buffer populated from ClientPacketListenerMixin
- * (main thread, post-PacketUtils.ensureRunningOnSameThread) and LocalPlayerMixin.
- *
- * Captures:
- * 1. Raw pre-throttle swing packets (before LivingEntity.swing() duration/2 throttle drops 1t/2t swings).
- * 2. Raw server-sent head yaw and pitch packets (counting packets per tick to detect packet drops vs bursts).
- * 3. Explicit server teleport/position-sync packets (distinguishing real etherwarps/teleports from lag).
- */
 public final class PacketTelemetryTracker {
     public record EntityPacketFrame(
         boolean swung,

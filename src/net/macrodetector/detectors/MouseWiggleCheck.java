@@ -10,13 +10,6 @@ import net.macrodetector.model.MacroFamily;
 import net.macrodetector.telemetry.EventTrack;
 import net.macrodetector.telemetry.PlayerTrack;
 
-/**
- * 1:1 source-verified detector for Kinematic 4.1.17-beta MouseWiggleController:
- * - Operates on the 10-minute long-horizon EventTrack to cover real 200-275t (farming/cobble)
- *   and 400-6000t (fishing) intervals alongside compact test windows.
- * - Detects reflecting-barrier sign flips and mean-reversion around baseline.
- * - Detects CobblestoneScript's 50:1 (0.1 deg yaw, 5.0 deg pitch) asymmetric profile.
- */
 public final class MouseWiggleCheck implements MacroCheck {
     @Override
     public String id() {
@@ -27,7 +20,7 @@ public final class MouseWiggleCheck implements MacroCheck {
     public CheckHit evaluate(PlayerTrack track, DetectorConfig config) {
         List<EventTrack.WiggleEvent> events = track.eventTrack().wiggleEvents();
         if (events.size() < 3) {
-            return CheckHit.none(id(), MacroFamily.KINEMATIC, MacroCategory.WIGGLE);
+            return CheckHit.none(id(), MacroFamily.PROFILE_A, MacroCategory.WIGGLE);
         }
 
         boolean quantized = track.isNetworkQuantized();
@@ -40,9 +33,9 @@ public final class MouseWiggleCheck implements MacroCheck {
         int boundaryOpportunities = 0;
         int boundaryReversals = 0;
 
-        int farmCobbleIntervalHits = 0; // [185, 290] ticks (real 200..275t)
-        int fishingIntervalHits = 0;    // [380, 6100] ticks while fishing hook active
-        int cobblePitchOnlyHits = 0;    // 50:1 (0.1 yaw, 5.0 pitch) ratio
+        int farmCobbleIntervalHits = 0;
+        int fishingIntervalHits = 0;
+        int cobblePitchOnlyHits = 0;
         List<Integer> plateaus = new ArrayList<>(events.size());
 
         double boundaryThreshY = quantized ? 1.2 : 0.35;
@@ -89,7 +82,7 @@ public final class MouseWiggleCheck implements MacroCheck {
 
         double totalPath = totalPathY + totalPathP;
         if (totalPath < 1.5 || maxAbsY > 9.0 || maxAbsP > 9.0) {
-            return CheckHit.none(id(), MacroFamily.KINEMATIC, MacroCategory.WIGGLE);
+            return CheckHit.none(id(), MacroFamily.PROFILE_A, MacroCategory.WIGGLE);
         }
 
         double netDrift = Math.hypot(runningY, runningP);
@@ -104,26 +97,23 @@ public final class MouseWiggleCheck implements MacroCheck {
         boolean cobbleProfile = cobblePitchOnlyHits >= Math.max(3, (int) Math.ceil(events.size() * 0.75))
             && totalPathP >= totalPathY * 5.0;
 
-        // Require strong mean-reversion AND a verified Kinematic 4.1.17-beta wiggle regime
-        // (200-275t farming/cobble, 400-6000t fishing, or 50:1 cobblestone pitch-only profile).
-        // Short idle mouse-jitter intervals (< 185t) are rejected to prevent legit fisher/miner FPs.
         if (reversionRatio < 0.62) {
-            return CheckHit.none(id(), MacroFamily.KINEMATIC, MacroCategory.WIGGLE);
+            return CheckHit.none(id(), MacroFamily.PROFILE_A, MacroCategory.WIGGLE);
         }
         if (!realFarmInterval && !realFishInterval && !cobbleProfile) {
-            return CheckHit.none(id(), MacroFamily.KINEMATIC, MacroCategory.WIGGLE);
+            return CheckHit.none(id(), MacroFamily.PROFILE_A, MacroCategory.WIGGLE);
         }
         if (boundaryOpportunities >= 2 && reversalRate < 0.50) {
-            return CheckHit.none(id(), MacroFamily.KINEMATIC, MacroCategory.WIGGLE);
+            return CheckHit.none(id(), MacroFamily.PROFILE_A, MacroCategory.WIGGLE);
         }
 
         double score = 0.0;
         score += MathUtil.clamp((reversionRatio - 0.55) / 0.40, 0.0, 1.0) * 40.0;
         score += MathUtil.clamp(reversalRate / 0.70, 0.0, 1.0) * 25.0;
         if (realFarmInterval) {
-            score += 22.0; // Exact 200-275t Kinematic MouseWiggleSupport default window
+            score += 22.0;
         } else if (realFishInterval) {
-            score += 20.0; // Exact 400-6000t AbstractFishingScript wiggle window
+            score += 20.0;
         } else {
             score += MathUtil.clamp((0.55 - plateauCv) / 0.45, 0.0, 1.0) * 20.0;
         }
@@ -144,6 +134,6 @@ public final class MouseWiggleCheck implements MacroCheck {
             "wiggles=%d [%s], revert=%.0f%%, flip=%.0f%%, drift=%.2fdeg",
             events.size(), regime, reversionRatio * 100.0, reversalRate * 100.0, netDrift
         );
-        return new CheckHit(id(), MacroFamily.KINEMATIC, MacroCategory.WIGGLE, score, confidence, evidence);
+        return CheckHit.primary(id(), MacroFamily.PROFILE_A, MacroCategory.WIGGLE, score, confidence, evidence, "wiggle.anti_afk");
     }
 }

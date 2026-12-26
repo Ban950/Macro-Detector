@@ -10,13 +10,6 @@ import net.macrodetector.model.MacroFamily;
 import net.macrodetector.telemetry.EventTrack;
 import net.macrodetector.telemetry.PlayerTrack;
 
-/**
- * 1:1 source-verified detector for Kinematic 4.1.17-beta AntiAfkController, AutoWalker, and AutoFlyer:
- * 1. AntiAfkController: left-first (RelativeDirection.LEFT when accum == 0) alternating lateral strafes
- *    at fixed base interval T (+/- 50% jitter) with constant hold duration.
- * 2. AutoWalker: mid-air full-input horizontal velocity reversals (dot < -0.75 while !onGround, yaw static).
- * 3. AutoFlyer: session-static takeoffJumpDelayMs = nextInt(140, 220) double-space flight takeoff cadence.
- */
 public final class AntiAfkMovementCheck implements MacroCheck {
     @Override
     public String id() {
@@ -25,7 +18,7 @@ public final class AntiAfkMovementCheck implements MacroCheck {
 
     @Override
     public CheckHit evaluate(PlayerTrack track, DetectorConfig config) {
-        // 1. AntiAfkController left-first alternating strafes
+
         List<EventTrack.StrafeNudge> strafes = track.eventTrack().strafeNudges();
         double antiAfkScore = 0.0;
         boolean leftFirst = false;
@@ -51,7 +44,6 @@ public final class AntiAfkMovementCheck implements MacroCheck {
             double durCv = MathUtil.coefficientOfVariation(durs);
             double gapCv = gaps.size() >= 2 ? MathUtil.coefficientOfVariation(gaps) : 0.35;
 
-            // AntiAfkController holds for exact antiAfkHoldDurationTicks (very low durCV) and alternates L-R-L-R
             if (altFrac >= 0.80 && durCv <= 0.25 && gapCv <= 0.55 && (leftFirst || strafes.size() >= 4)) {
                 antiAfkScore = 0.0;
                 antiAfkScore += altFrac * 40.0;
@@ -61,14 +53,12 @@ public final class AntiAfkMovementCheck implements MacroCheck {
             }
         }
 
-        // 2. AutoWalker mid-air full-input reversals
         List<EventTrack.AirReversalEvent> airRevs = track.eventTrack().airReversals();
         double airRevScore = 0.0;
         if (airRevs.size() >= 3) {
             airRevScore = Math.min(88.0, 52.0 + airRevs.size() * 10.0);
         }
 
-        // 3. AutoFlyer session-static 140-220ms double-space takeoff cadence
         List<EventTrack.TakeoffEvent> takeoffs = track.eventTrack().takeoffEvents();
         double flyerScore = 0.0;
         int validTakeoffs = 0;
@@ -87,7 +77,7 @@ public final class AntiAfkMovementCheck implements MacroCheck {
 
         double score = Math.max(antiAfkScore, Math.max(airRevScore, flyerScore));
         if (score <= 0.0) {
-            return CheckHit.none(id(), MacroFamily.KINEMATIC, MacroCategory.MOVEMENT);
+            return CheckHit.none(id(), MacroFamily.SHARED, MacroCategory.MOVEMENT);
         }
 
         int triggeredBranches = (antiAfkScore > 0 ? 1 : 0) + (airRevScore > 0 ? 1 : 0) + (flyerScore > 0 ? 1 : 0);
@@ -105,6 +95,6 @@ public final class AntiAfkMovementCheck implements MacroCheck {
             strafes.size(), leftFirst, alternatingPairs, airRevs.size(),
             validTakeoffs, validTakeoffs >= 2 ? (maxDelay - minDelay) : 0L
         );
-        return new CheckHit(id(), MacroFamily.KINEMATIC, MacroCategory.MOVEMENT, score, confidence, evidence);
+        return CheckHit.diagnostic(id(), MacroFamily.SHARED, MacroCategory.MOVEMENT, score, confidence, evidence);
     }
 }

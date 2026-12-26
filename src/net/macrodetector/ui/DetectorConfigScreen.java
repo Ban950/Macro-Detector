@@ -11,9 +11,6 @@ import net.macrodetector.MacroDetectorMod;
 import net.macrodetector.engine.DetectionEngine;
 import net.macrodetector.engine.DetectorConfig;
 
-/**
- * Native MC 26.2 settings screen accessible via Mod Menu ("Configure") and /md config.
- */
 public final class DetectorConfigScreen extends Screen {
     private static final String[] CORNER_LABELS = {"Top-Left", "Top-Right", "Bottom-Left", "Bottom-Right"};
 
@@ -36,7 +33,6 @@ public final class DetectorConfigScreen extends Screen {
         int rightX = leftX + colW + gapX;
         int topY = 36;
 
-        // Left column: boolean feature toggles
         addToggle(leftX, topY, colW, rowH, "Detection", () -> config.enabled, v -> config.enabled = v);
         addToggle(leftX, topY + gapY, colW, rowH, "HUD Overlay", () -> config.hudEnabled, v -> config.hudEnabled = v);
         addToggle(leftX, topY + gapY * 2, colW, rowH, "ESP Boxes", () -> config.espEnabled, v -> config.espEnabled = v);
@@ -45,7 +41,6 @@ public final class DetectorConfigScreen extends Screen {
         addToggle(leftX, topY + gapY * 5, colW, rowH, "Track Self", () -> config.trackSelf, v -> config.trackSelf = v);
         addToggle(leftX, topY + gapY * 6, colW, rowH, "Ignore NPCs", () -> config.ignoreNpcs, v -> config.ignoreNpcs = v);
 
-        // Right column: numeric sliders & HUD corner
         addRenderableWidget(new IntSlider(
             rightX, topY, colW, rowH, "Alert Threshold", "%", 20, 99, (int) Math.round(config.alertThreshold),
             val -> config.alertThreshold = val
@@ -77,7 +72,6 @@ public final class DetectorConfigScreen extends Screen {
             }
         }).bounds(rightX, topY + gapY * 6, colW, rowH).build());
 
-        // Bottom Done button
         int doneY = Math.min(this.height - 28, topY + gapY * 7 + 8);
         addRenderableWidget(Button.builder(Component.literal("Done"), btn -> onClose())
             .bounds((this.width - 160) / 2, doneY, 160, 20).build());

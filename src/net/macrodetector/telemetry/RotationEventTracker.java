@@ -7,10 +7,6 @@ import java.util.List;
 import net.macrodetector.detectors.MathUtil;
 import net.macrodetector.model.TickSample;
 
-/**
- * Tracks long-horizon rotation events: multi-tick turns (with 1-tick packet-drop healing),
- * post-turn overshoot, periodic micro-wiggles, slow 2-stage realignments, and post-teleport box jitter.
- */
 final class RotationEventTracker {
     private static final int MAX_EVENTS = 256;
 
@@ -351,7 +347,8 @@ final class RotationEventTracker {
             base.totalDeltaYaw(), base.totalDeltaPitch(), base.bestProfileIdx(),
             base.interiorCorr(), base.interiorFitErr(), base.dualAxisRatioErr(),
             base.kSessionEstimate(), base.monotonic(), overshoot,
-            base.startSpeedRatio(), base.gcdConformity()
+            base.startSpeedRatio(), base.gcdConformity(),
+            base.curveCorr(), base.curveFitErr(), base.curvePeakFrac()
         );
     }
 

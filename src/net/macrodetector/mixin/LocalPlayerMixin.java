@@ -9,10 +9,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Captures raw LocalPlayer.swing() invocations for /md self on before LivingEntity.swing()
- * throttles rapid 1-tick and 2-tick swings.
- */
 @Mixin(LocalPlayer.class)
 public abstract class LocalPlayerMixin {
     @Inject(method = "swing", at = @At("HEAD"))

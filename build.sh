@@ -5,7 +5,6 @@ BASE="$(cd "$(dirname "$0")" && pwd)"
 BUILD="$BASE/build"
 MOD_VERSION="1.1.0+mc26.2"
 
-# Locate JDK 25
 JH="${JAVA_HOME:-}"
 if [ -z "$JH" ] || [ ! -x "$JH/bin/javac" ]; then
   JH="$(ls -d "$HOME"/.gradle/jdks/*25* 2>/dev/null | head -1 || true)"
@@ -34,7 +33,6 @@ find_gradle_jar() {
   find "$HOME/.gradle/caches/$dir" -name "$pattern" ! -name '*-sources.jar' ! -name '*-javadoc.jar' 2>/dev/null | sort -V | tail -1 || true
 }
 
-# Locate MC 26.2 merged deobf jar, Fabric Loader, Fabric API 0.161.0+26.2, Mod Menu, and MC deps
 MC_JAR="${MC_JAR:-$HOME/.gradle/caches/fabric-loom/minecraftMaven/net/minecraft/minecraft-merged-deobf/26.2/minecraft-merged-deobf-26.2.jar}"
 FABRIC_API_JAR="${FABRIC_API_JAR:-$(find_gradle_jar 'modules-2/files-2.1/net.fabricmc.fabric-api/fabric-api' 'fabric-api-*+26.2.jar')}"
 LOADER_JAR="${LOADER_JAR:-$(find_gradle_jar 'modules-2/files-2.1/net.fabricmc/fabric-loader' 'fabric-loader-*.jar')}"

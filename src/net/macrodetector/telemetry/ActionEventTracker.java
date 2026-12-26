@@ -7,10 +7,6 @@ import java.util.List;
 import net.macrodetector.detectors.MathUtil;
 import net.macrodetector.model.TickSample;
 
-/**
- * Tracks discrete player action events: swing-start edges, organic key dips,
- * collinear teleports, sneak hold/gap pulses, and fishing bite/reel/recast cycles.
- */
 final class ActionEventTracker {
     private static final int MAX_EVENTS = 256;
 
@@ -83,15 +79,11 @@ final class ActionEventTracker {
         }
     }
 
-    /**
-     * Updates swing, teleport, sneak, and fishing trackers. Returns true if a teleport occurred this tick.
-     */
     boolean onSample(TickSample prev, TickSample cur, boolean continuous, MovementEventTracker movement) {
         if (cur.sneaking()) {
             lastSneakSeenTick = cur.tick();
         }
 
-        // 1. Swing-start edge & short organic dip detection
         boolean discreteStart = cur.swingStart() || (!prev.swinging() && cur.swinging());
         boolean continuousWrap = !discreteStart && (cur.swinging() && cur.swingTime() < prev.swingTime());
         if (discreteStart || continuousWrap) {
@@ -108,7 +100,6 @@ final class ActionEventTracker {
             swingOffStreak = 0;
         }
 
-        // 2. Teleport detection (4.5..62 blocks)
         boolean teleportedThisTick = false;
         if (continuous) {
             double dist = cur.stepDistanceFrom(prev);
@@ -133,7 +124,6 @@ final class ActionEventTracker {
             }
         }
 
-        // 3. Pending teleport post-check
         if (pendingTp != null && cur.tick() > pendingTp.tick()) {
             long ticksAfter = cur.tick() - pendingTp.tick();
             double angStep = Math.hypot(TickSample.deltaYaw(prev.yaw(), cur.yaw()), cur.pitch() - prev.pitch());
@@ -152,7 +142,6 @@ final class ActionEventTracker {
             }
         }
 
-        // 4. Sneak pulse tracking
         if (cur.sneaking()) {
             if (!wasSneaking) {
                 curSneakStartTick = cur.tick();
@@ -174,7 +163,6 @@ final class ActionEventTracker {
         }
         wasSneaking = cur.sneaking();
 
-        // 5. Fishing bite & reel tracking
         updateFishing(prev, cur);
         return teleportedThisTick;
     }

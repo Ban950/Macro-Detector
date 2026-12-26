@@ -3,6 +3,7 @@ package net.macrodetector.detectors;
 import java.util.Arrays;
 import java.util.List;
 import net.macrodetector.model.TickSample;
+import net.macrodetector.provenance.PinnedConstants;
 
 public final class MathUtil {
     private MathUtil() {
@@ -85,9 +86,6 @@ public final class MathUtil {
         return stdDevList(list) / Math.abs(m);
     }
 
-    /**
-     * Circular mean in degrees wrapped to [-180, 180), immune to the +/-180 degree wrap discontinuity.
-     */
     public static double circularMeanDeg(double[] degs) {
         if (degs.length == 0) {
             return 0.0;
@@ -102,10 +100,6 @@ public final class MathUtil {
         return Math.toDegrees(Math.atan2(sumSin, sumCos));
     }
 
-    /**
-     * Circular RMS angular spread in degrees around the circular mean.
-     * Matches linear stdDev for small angles and never blows up across the +/-180 wrap boundary.
-     */
     public static double circularStdDevDeg(double[] degs) {
         if (degs.length < 2) {
             return 0.0;
@@ -149,31 +143,19 @@ public final class MathUtil {
         return num / denom;
     }
 
-    /**
-     * Kinematic 4.1.17-beta RotationController.computeAccelerationCurve exact formula:
-     *   acc(rem) = AA * (clamp(maxAngle, 30, 130) / 180) * sin(pi * p) - AOF * p + 1.2
-     *   where maxAngle = 180 (yaw) or 90 (pitch), p = 1 - clamp(rem / maxAngle, 0, 1).
-     */
-    public static double kinematicAcc(double remainingDeg, boolean isYaw, double aof, double aa) {
-        double maxAngle = isYaw ? 180.0 : 90.0;
+    public static double motionAcc(double remainingDeg, boolean isYaw, double aof, double aa) {
+        double maxAngle = isYaw ? PinnedConstants.PROFILE_A_ROTATION_MAX_SPAN : 90.0;
         double p = 1.0 - clamp(remainingDeg / maxAngle, 0.0, 1.0);
-        double clampedMax = clamp(maxAngle, 30.0, 130.0);
-        return aa * (clampedMax / 180.0) * Math.sin(Math.PI * p) - aof * p + 1.2;
+        double clampedMax = clamp(maxAngle, PinnedConstants.PROFILE_A_ROTATION_CLAMP_LO, PinnedConstants.PROFILE_A_ROTATION_CLAMP_HI);
+        return aa * (clampedMax / 180.0) * Math.sin(Math.PI * p) - aof * p + PinnedConstants.PROFILE_A_ROTATION_CURVE_OFFSET;
     }
 
-    /**
-     * Distance in degrees from the nearest 90-degree cardinal angle (-180, -90, 0, 90, 180).
-     */
     public static double cardinalYawError(float yaw) {
         double wrapped = ((yaw % 360.0) + 360.0) % 360.0;
         double mod90 = wrapped % 90.0;
         return Math.min(mod90, 90.0 - mod90);
     }
 
-    /**
-     * Minimum circular distance in degrees from any of the 4 cardinal axes offset by offsetDeg.
-     * E.g. offsetDeg=45 checks proximity to {-135, -45, +45, +135}.
-     */
     public static double cardinalOffsetYawError(double yaw, double offsetDeg) {
         double best = 180.0;
         for (int c = -180; c <= 90; c += 90) {
@@ -190,9 +172,6 @@ public final class MathUtil {
         return Math.max(min, Math.min(max, value));
     }
 
-    /**
-     * Unit look vector matching Minecraft's yaw/pitch convention.
-     */
     public static double[] lookVector(float yawDeg, float pitchDeg) {
         double yawRad = Math.toRadians(yawDeg);
         double pitchRad = Math.toRadians(pitchDeg);
@@ -203,10 +182,6 @@ public final class MathUtil {
         return new double[]{lx, ly, lz};
     }
 
-    /**
-     * Estimates floating-point GCD of a small list of positive rotation deltas
-     * (Euclidean algorithm with epsilon stop) to detect Minecraft mouse sensitivity grid.
-     */
     public static double estimateGcd(double[] positiveDeltas) {
         double g = 0.0;
         for (double v : positiveDeltas) {
@@ -229,14 +204,9 @@ public final class MathUtil {
         return x;
     }
 
-    /**
-     * Verifies whether unquantized rotation deltas sit cleanly on a valid Minecraft mouse sensitivity
-     * GCD grid: gcd = (sens * 0.6 + 0.2)^3 * 1.2 in [0.0096, 0.6144].
-     * Returns fraction [0..1] of positive deltas aligned within 0.005 deg of an integer multiple of gcd.
-     */
     public static double minecraftGcdConformity(double[] positiveDeltas) {
         double g = estimateGcd(positiveDeltas);
-        // Valid Minecraft sensitivity range [0.0, 1.0] -> gcd in [0.0096, 0.6144] (allow up to 1.0 for >100% sens)
+
         if (g < 0.008 || g > 1.05) {
             return 0.0;
         }
@@ -255,10 +225,6 @@ public final class MathUtil {
         return total > 0 ? (double) matched / total : 0.0;
     }
 
-    /**
-     * One-sample Kolmogorov-Smirnov statistic D against Uniform(minBound, maxBound).
-     * Smaller D means closer fit to a flat uniform distribution (ideal ~ 0.05..0.22).
-     */
     public static double ksUniformStat(List<? extends Number> values, double minBound, double maxBound) {
         int n = values.size();
         if (n < 3 || maxBound <= minBound) {

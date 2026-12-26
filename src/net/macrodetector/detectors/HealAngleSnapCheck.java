@@ -8,29 +8,20 @@ import net.macrodetector.model.CheckHit;
 import net.macrodetector.model.MacroCategory;
 import net.macrodetector.model.MacroFamily;
 import net.macrodetector.model.TickSample;
+import net.macrodetector.provenance.PinnedConstants;
 import net.macrodetector.telemetry.PlayerTrack;
 
-/**
- * 1:1 source-verified detector for Kinematic 4.1.17-beta:
- * 1. GhostHealingTask ("AutoHeal Look Down"):
- *    - Pre-pitch hotbar weapon swap, fast AOF=0.5 + a-h rolling-average ramp down to pitch in [75, 85) deg
- *      with optional +/-10 deg yaw offset, right-click/Hyperion teleport, optional 2-stack heal (nextInt(2, 3)),
- *      and slot restore WITHOUT requiring exact return to pre-heal angles.
- * 2. GhostAutokillingHyperionTask:
- *    - Exact 90.0 deg look-down lock + weapon swap + DelayTimer-bounded right-click/swing bursts
- *      (FAST 140-210ms, NORMAL 240-330ms, SLOW 310-410ms).
- */
-public final class LookDownHealSnapCheck implements MacroCheck {
+public final class HealAngleSnapCheck implements MacroCheck {
     @Override
     public String id() {
-        return "heal.lookdown_snap";
+        return "heal.angle_snap";
     }
 
     @Override
     public CheckHit evaluate(PlayerTrack track, DetectorConfig config) {
         int n = track.size();
         if (n < 16) {
-            return CheckHit.none(id(), MacroFamily.KINEMATIC, MacroCategory.AUTOHEAL);
+            return CheckHit.none(id(), MacroFamily.PROFILE_A, MacroCategory.HEAL);
         }
 
         boolean quantized = track.isNetworkQuantized();
@@ -43,7 +34,6 @@ public final class LookDownHealSnapCheck implements MacroCheck {
         int hyperion90Bursts = 0;
         double bestReturnErr = 999.0;
 
-        // 1. Scan for GhostHealingTask [75, 85) look-down heals (and legacy return snaps)
         for (int i = 2; i < n - 3; i++) {
             TickSample bottom = track.get(i);
             boolean inGhostBand = bottom.pitch() >= pitchMin && bottom.pitch() <= pitchMax;
@@ -52,8 +42,6 @@ public final class LookDownHealSnapCheck implements MacroCheck {
                 continue;
             }
 
-            // Look back up to 12 ticks to find the TRUE pre-descent baseline angle (pitch < 55 deg and
-            // no longer descending into the snap) with monotonic descent throughout the look-down.
             int preIdx = -1;
             boolean monotonicDown = true;
             for (int b = 1; b <= 12 && (i - b) >= 0; b++) {
@@ -65,7 +53,7 @@ public final class LookDownHealSnapCheck implements MacroCheck {
                 }
                 if (s.pitch() < 55.0f) {
                     preIdx = i - b;
-                    // Keep stepping back if the tick before s is also part of the same rapid descent
+
                     if ((i - b - 1) >= 0) {
                         TickSample prevOfS = track.get(i - b - 1);
                         if (s.pitch() - prevOfS.pitch() > 3.0f && prevOfS.pitch() < s.pitch()) {
@@ -81,12 +69,10 @@ public final class LookDownHealSnapCheck implements MacroCheck {
 
             TickSample pre = track.get(preIdx);
             double yawShift = Math.abs(TickSample.deltaYaw(pre.yaw(), bottom.yaw()));
-            if (yawShift > 14.0) {
+            if (yawShift > PinnedConstants.PROFILE_A_HEAL_SNAP_JITTER_A + 4.0) {
                 continue;
             }
 
-            // Identify the true original combat item held BEFORE swapping to the healing weapon at bottom.
-            // A legit player who swaps pickaxe->sword and keeps holding sword must NEVER satisfy slotRestored.
             String bottomItem = bottom.heldItemId();
             String origItem = bottomItem;
             boolean preWeaponSwap = false;
@@ -100,8 +86,6 @@ public final class LookDownHealSnapCheck implements MacroCheck {
                 }
             }
 
-            // Look ahead 0..14 ticks for heal action (swing, short Hyperion teleport, or 2-stack heal)
-            // + TRUE slot restore back to origItem (!= bottomItem) OR smooth return to pre-heal angle
             boolean actionAtBottom = false;
             boolean slotRestored = false;
             boolean exactReturn = false;
@@ -115,7 +99,7 @@ public final class LookDownHealSnapCheck implements MacroCheck {
                         actionAtBottom = true;
                     }
                     if (i + f > 0 && cur.stepDistanceFrom(track.get(i + f - 1)) >= 1.8) {
-                        actionAtBottom = true; // Hyperion teleport
+                        actionAtBottom = true;
                     }
                 }
                 if (f >= 1 && preWeaponSwap && cur.heldItemId().equals(origItem)) {
@@ -150,7 +134,6 @@ public final class LookDownHealSnapCheck implements MacroCheck {
             }
         }
 
-        // 2. Scan for GhostAutokillingHyperionTask: exact 90.0 deg look-down + DelayTimer right-click bursts
         List<Long> lock90ClickGapsMs = new ArrayList<>();
         long last90ClickMs = -1L;
         int lock90Ticks = 0;
@@ -177,7 +160,7 @@ public final class LookDownHealSnapCheck implements MacroCheck {
         }
 
         if (lock90Ticks >= 8 && lock90ClickGapsMs.size() >= 3) {
-            // Check against FishingHyperionSpeed bounds: FAST [140,210], NORMAL [240,330], SLOW [310,410] (+50ms tick quantization)
+
             int inHyperionBand = 0;
             for (long g : lock90ClickGapsMs) {
                 if (g >= 130 && g <= 460) {
@@ -193,7 +176,7 @@ public final class LookDownHealSnapCheck implements MacroCheck {
         }
 
         if (ghostHealMatches == 0 && hyperion90Bursts == 0) {
-            return CheckHit.none(id(), MacroFamily.KINEMATIC, MacroCategory.AUTOHEAL);
+            return CheckHit.none(id(), MacroFamily.PROFILE_A, MacroCategory.HEAL);
         }
 
         double score = 0.0;
@@ -217,6 +200,6 @@ public final class LookDownHealSnapCheck implements MacroCheck {
             ghostHealMatches, hyperion90Bursts,
             returnMatches > 0 ? String.format(Locale.ROOT, ", retErr=%.2fdeg", bestReturnErr) : ""
         );
-        return new CheckHit(id(), MacroFamily.KINEMATIC, MacroCategory.AUTOHEAL, score, confidence, evidence);
+        return CheckHit.primary(id(), MacroFamily.PROFILE_A, MacroCategory.HEAL, score, confidence, evidence, "heal.angle_snap");
     }
 }

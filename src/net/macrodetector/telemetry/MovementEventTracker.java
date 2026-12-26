@@ -6,10 +6,6 @@ import java.util.Deque;
 import java.util.List;
 import net.macrodetector.model.TickSample;
 
-/**
- * Tracks long-horizon movement invariants: lateral anti-AFK strafe nudges,
- * double-space flight takeoff timing, mid-air velocity reversals, and farming row reversals.
- */
 final class MovementEventTracker {
     private static final int MAX_EVENTS = 256;
 

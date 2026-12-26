@@ -3,27 +3,31 @@ package net.macrodetector.engine;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import net.macrodetector.detectors.MacroCheck;
-import net.macrodetector.detectors.BezierRotationCheck;
-import net.macrodetector.detectors.FarmingCadenceCheck;
-import net.macrodetector.detectors.TargetLockCheck;
-import net.macrodetector.detectors.MiningVeinHopCheck;
 import net.macrodetector.detectors.AntiAfkMovementCheck;
-import net.macrodetector.detectors.LookDownHealSnapCheck;
 import net.macrodetector.detectors.CombatSwingCadenceCheck;
-import net.macrodetector.detectors.UniformDelayCheck;
 import net.macrodetector.detectors.EtherwarpCadenceCheck;
 import net.macrodetector.detectors.FarmingLaneLockCheck;
 import net.macrodetector.detectors.FishingBiteCadenceCheck;
+import net.macrodetector.detectors.HealAngleSnapCheck;
 import net.macrodetector.detectors.MouseWiggleCheck;
+import net.macrodetector.detectors.RowDelayCheck;
+import net.macrodetector.detectors.CastDelayCheck;
+import net.macrodetector.detectors.EndpointSnapCheck;
+import net.macrodetector.detectors.CurveProfileCheck;
+import net.macrodetector.detectors.WarpDelayCheck;
 import net.macrodetector.detectors.PostTeleportRealignmentCheck;
-import net.macrodetector.detectors.RotationKinematicsCheck;
+import net.macrodetector.detectors.RotationCurveCheck;
 import net.macrodetector.detectors.SneakQuantizationCheck;
+import net.macrodetector.detectors.UniformDelayCheck;
 import net.macrodetector.model.CheckHit;
+import net.macrodetector.model.EvidenceTier;
 import net.macrodetector.model.MacroCategory;
 import net.macrodetector.model.MacroFamily;
 import net.macrodetector.model.PlayerAssessment;
@@ -39,23 +43,25 @@ public final class DetectionEngine {
     public DetectionEngine(DetectorConfig config) {
         this.config = config;
         this.checks = List.of(
-            // Kinematic 4.1.17-beta 1:1 source-verified PRNG & invariant detectors (11)
-            new RotationKinematicsCheck(),
+
+            new RotationCurveCheck(),
             new MouseWiggleCheck(),
-            new FarmingLaneLockCheck(),
-            new LookDownHealSnapCheck(),
+            new HealAngleSnapCheck(),
             new EtherwarpCadenceCheck(),
-            new FishingBiteCadenceCheck(),
             new CombatSwingCadenceCheck(),
-            new SneakQuantizationCheck(),
             new PostTeleportRealignmentCheck(),
+            new FishingBiteCadenceCheck(),
+            new SneakQuantizationCheck(),
+
+            new CurveProfileCheck(),
+            new EndpointSnapCheck(),
+            new WarpDelayCheck(),
+            new CastDelayCheck(),
+            new RowDelayCheck(),
+
             new UniformDelayCheck(),
             new AntiAfkMovementCheck(),
-            // Heuristic heuristic behavioral detectors (4, pending Heuristic source/JAR)
-            new BezierRotationCheck(),
-            new MiningVeinHopCheck(),
-            new FarmingCadenceCheck(),
-            new TargetLockCheck()
+            new FarmingLaneLockCheck()
         );
     }
 
@@ -155,9 +161,6 @@ public final class DetectionEngine {
         }
     }
 
-    /**
-     * Evaluates all tracked players and returns newly alerted assessments.
-     */
     public List<PlayerAssessment> evaluateAll(long currentTick) {
         List<PlayerAssessment> newlyAlerted = new ArrayList<>();
         for (PlayerTrack track : this.tracks.values()) {
@@ -175,10 +178,10 @@ public final class DetectionEngine {
     public PlayerAssessment evaluateTrack(PlayerTrack track, long currentTick) {
         List<CheckHit> allHits = new ArrayList<>();
         List<CheckHit> auxHits = new ArrayList<>();
-        double kinematicInv = 1.0;
-        double heuristicInv = 1.0;
-        int kinematicPrimaryHits = 0;
-        int heuristicPrimaryHits = 0;
+        double profileAInv = 1.0;
+        double profileBInv = 1.0;
+        Set<String> profileAMechs = new LinkedHashSet<>();
+        Set<String> profileBMechs = new LinkedHashSet<>();
 
         for (MacroCheck check : this.checks) {
             CheckHit hit = check.evaluate(track, this.config);
@@ -186,99 +189,125 @@ public final class DetectionEngine {
                 continue;
             }
             allHits.add(hit);
-            if (hit.auxiliary()) {
+            if (hit.tier() == EvidenceTier.DIAGNOSTIC) {
+                continue;
+            }
+            if (hit.tier() == EvidenceTier.AUXILIARY_EXACT) {
                 auxHits.add(hit);
                 continue;
             }
-            double p = Math.max(0.0, Math.min(0.95, hit.weightedScore() / 100.0));
-            if (hit.family() == MacroFamily.KINEMATIC) {
-                kinematicInv *= (1.0 - p);
-                kinematicPrimaryHits++;
-            } else if (hit.family() == MacroFamily.HEURISTIC) {
-                heuristicInv *= (1.0 - p);
-                heuristicPrimaryHits++;
-            } else {
-                kinematicInv *= (1.0 - p * 0.7);
-                heuristicInv *= (1.0 - p * 0.7);
+
+            String mech = mechanism(hit);
+            if (hit.family() == MacroFamily.PROFILE_A) {
+                profileAInv *= (1.0 - Math.max(0.0, Math.min(0.95, hit.weightedScore() / 100.0)));
+                profileAMechs.add(mech);
+            } else if (hit.family() == MacroFamily.PROFILE_B) {
+                profileBInv *= (1.0 - Math.max(0.0, Math.min(0.95, hit.weightedScore() / 100.0)));
+                profileBMechs.add(mech);
             }
         }
 
-        // Auxiliary/opportunistic signals (e.g. ForagingSneakTimer k*20t, standalone DelayTimer 2x spike)
-        // are always preserved in PlayerAssessment.hits() for /md inspect, and act ONLY as corroboration
-        // boosters on alert score when at least 1 primary check for the same family already fired.
-        double kinematicAuxBoost = 0.0;
-        double heuristicAuxBoost = 0.0;
+        double profileAAuxBoost = 0.0;
+        double profileBAuxBoost = 0.0;
         for (CheckHit aux : auxHits) {
             double boost = Math.min(12.0, aux.weightedScore() * 0.22);
-            if (aux.family() == MacroFamily.KINEMATIC && kinematicPrimaryHits >= 1) {
-                kinematicAuxBoost = Math.min(18.0, kinematicAuxBoost + boost);
-            } else if (aux.family() == MacroFamily.HEURISTIC && heuristicPrimaryHits >= 1) {
-                heuristicAuxBoost = Math.min(18.0, heuristicAuxBoost + boost);
+            if (aux.family() == MacroFamily.PROFILE_A && !profileAMechs.isEmpty()) {
+                profileAAuxBoost = Math.min(18.0, profileAAuxBoost + boost);
+            } else if (aux.family() == MacroFamily.PROFILE_B && !profileBMechs.isEmpty()) {
+                profileBAuxBoost = Math.min(18.0, profileBAuxBoost + boost);
             }
         }
 
-        // Sort primary hits first (by weightedScore desc), then auxiliary hits
         allHits.sort((a, b) -> {
-            if (a.auxiliary() != b.auxiliary()) {
-                return a.auxiliary() ? 1 : -1;
+            int ta = tierRank(a.tier());
+            int tb = tierRank(b.tier());
+            if (ta != tb) {
+                return Integer.compare(ta, tb);
             }
             return Double.compare(b.weightedScore(), a.weightedScore());
         });
 
-        double kinematicScore = (1.0 - kinematicInv) * 100.0;
-        double heuristicScore = (1.0 - heuristicInv) * 100.0;
-
-        // Multi-check corroboration boost when 2+ primary checks for the same family fire together
-        if (kinematicPrimaryHits >= 2) {
-            kinematicScore = Math.min(99.5, kinematicScore + 6.0);
+        double profileAScore = (1.0 - profileAInv) * 100.0;
+        double profileBScore = (1.0 - profileBInv) * 100.0;
+        if (profileAMechs.size() >= 2) {
+            profileAScore = Math.min(99.5, profileAScore + 6.0);
         }
-        if (heuristicPrimaryHits >= 2) {
-            heuristicScore = Math.min(99.5, heuristicScore + 6.0);
+        if (profileBMechs.size() >= 2) {
+            profileBScore = Math.min(99.5, profileBScore + 6.0);
         }
-
-        // Apply auxiliary corroboration boosters (only non-zero when >= 1 primary hit fired)
-        if (kinematicAuxBoost > 0.0) {
-            kinematicScore = Math.min(99.5, kinematicScore + kinematicAuxBoost);
+        if (profileAAuxBoost > 0.0) {
+            profileAScore = Math.min(99.5, profileAScore + profileAAuxBoost);
         }
-        if (heuristicAuxBoost > 0.0) {
-            heuristicScore = Math.min(99.5, heuristicScore + heuristicAuxBoost);
+        if (profileBAuxBoost > 0.0) {
+            profileBScore = Math.min(99.5, profileBScore + profileBAuxBoost);
         }
 
-        // Smooth temporal score decay when a player's most recent behavioral event ages past 4 minutes
         double decay = computeDecayMultiplier(track, currentTick);
-        kinematicScore *= decay;
-        heuristicScore *= decay;
+        profileAScore *= decay;
+        profileBScore *= decay;
+        double overall = Math.max(profileAScore, profileBScore);
 
-        double overall = Math.max(kinematicScore, heuristicScore);
         MacroFamily primaryFamily;
         if (overall < 20.0) {
             primaryFamily = MacroFamily.NONE;
-        } else if (Math.abs(kinematicScore - heuristicScore) <= 8.0 && kinematicScore >= 40.0 && heuristicScore >= 40.0) {
+        } else if (profileAMechs.size() >= 2 && profileBMechs.size() >= 2
+            && Math.abs(profileAScore - profileBScore) <= 8.0
+            && profileAScore >= 40.0 && profileBScore >= 40.0) {
             primaryFamily = MacroFamily.SHARED;
         } else {
-            primaryFamily = kinematicScore >= heuristicScore ? MacroFamily.KINEMATIC : MacroFamily.HEURISTIC;
+            primaryFamily = profileAScore >= profileBScore ? MacroFamily.PROFILE_A : MacroFamily.PROFILE_B;
         }
 
         MacroCategory primaryCategory = MacroCategory.ROTATION;
         for (CheckHit h : allHits) {
-            if (!h.auxiliary()) {
+            if (h.tier() == EvidenceTier.PRIMARY_EXACT) {
                 primaryCategory = h.category();
                 break;
             }
         }
 
+        boolean profileAFlag = profileAMechs.size() >= 2 && profileAScore >= this.config.alertThreshold;
+        boolean profileBFlag = profileBMechs.size() >= 2 && profileBScore >= this.config.alertThreshold;
+        boolean flagged = profileAFlag || profileBFlag;
+        String flagReason = "";
+        if (profileAFlag && profileBFlag) {
+            flagReason = "ProfileA[" + String.join(", ", profileAMechs) + "] | ProfileB["
+                + String.join(", ", profileBMechs) + "]";
+        } else if (profileAFlag) {
+            flagReason = "ProfileA[" + String.join(", ", profileAMechs) + "]";
+        } else if (profileBFlag) {
+            flagReason = "ProfileB[" + String.join(", ", profileBMechs) + "]";
+        }
+
         return new PlayerAssessment(
             track.uuid(),
             track.playerName(),
-            kinematicScore,
-            heuristicScore,
+            profileAScore,
+            profileBScore,
             overall,
             primaryFamily,
             primaryCategory,
             List.copyOf(allHits),
             track.size(),
-            currentTick
+            currentTick,
+            flagged,
+            flagReason,
+            profileAMechs.size(),
+            profileBMechs.size()
         );
+    }
+
+    private static String mechanism(CheckHit hit) {
+        String m = hit.mechanismClass();
+        return (m == null || m.isBlank()) ? hit.checkId() : m;
+    }
+
+    private static int tierRank(EvidenceTier tier) {
+        return switch (tier) {
+            case PRIMARY_EXACT -> 0;
+            case AUXILIARY_EXACT -> 1;
+            case DIAGNOSTIC -> 2;
+        };
     }
 
     private double computeDecayMultiplier(PlayerTrack track, long currentTick) {

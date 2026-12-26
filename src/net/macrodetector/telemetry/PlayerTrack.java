@@ -6,7 +6,7 @@ import java.util.UUID;
 import net.macrodetector.model.TickSample;
 
 public final class PlayerTrack {
-    public static final int DEFAULT_CAPACITY = 600; // 30 seconds high-frequency ring buffer at 20 TPS
+    public static final int DEFAULT_CAPACITY = 600;
 
     private final UUID uuid;
     private String playerName;
@@ -99,17 +99,11 @@ public final class PlayerTrack {
         return list;
     }
 
-    /**
-     * Remote players in Minecraft transmit yaw/pitch over the network quantized
-     * to 360 / 256 = 1.40625 degrees per byte in standard movement/rotate-head packets.
-     * With the MC 26.2 InterpolationHandler + LivingEntityAccessor Mixin reading raw
-     * un-lerped server angles, remote deltas and absolute values sit cleanly on 1.40625 deg steps.
-     */
     public boolean isNetworkQuantized() {
         if (this.count < 8) {
             return true;
         }
-        final double step = 360.0 / 256.0; // 1.40625 deg
+        final double step = 360.0 / 256.0;
         int checked = 0;
         int quantized = 0;
         for (int i = 1; i < this.count; i++) {
@@ -138,7 +132,7 @@ public final class PlayerTrack {
         if (checked >= 4) {
             return ((double) quantized / checked) >= 0.82;
         }
-        // Fallback: check absolute angles if player rarely rotates
+
         int absChecked = 0;
         int absQuantized = 0;
         int stride = Math.max(1, this.count / 20);
@@ -153,9 +147,6 @@ public final class PlayerTrack {
         return absChecked > 0 && ((double) absQuantized / absChecked) >= 0.85;
     }
 
-    /**
-     * Segments continuous multi-tick head turns out of the 600-tick ring buffer.
-     */
     public List<TurnSegment> extractTurnSegments(double minStepDeg, double minTotalDeg, int minTicks) {
         List<TurnSegment> segments = new ArrayList<>();
         if (this.count < minTicks + 2) {

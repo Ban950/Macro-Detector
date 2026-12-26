@@ -10,13 +10,6 @@ import net.macrodetector.model.MacroFamily;
 import net.macrodetector.telemetry.EventTrack;
 import net.macrodetector.telemetry.PlayerTrack;
 
-/**
- * 1:1 source-verified detector for Kinematic 4.1.17-beta EtherwarpController & PathEtherwarpController:
- * 1. EtherwarpController: holds Sneak continuously across TURNING -> TELEPORT chains (10-40+ ticks,
- *    fixing v1's sneakTicks <= 6 bug) with 0ms inter-warp turn delay (and 1000-1500ms retry delay on failure).
- * 2. PathEtherwarpController: unsneaked path AOTV teleports with DelayTimer cadence
- *    240-360ms (normal) or 40-80ms (aggressive).
- */
 public final class EtherwarpCadenceCheck implements MacroCheck {
     @Override
     public String id() {
@@ -27,7 +20,7 @@ public final class EtherwarpCadenceCheck implements MacroCheck {
     public CheckHit evaluate(PlayerTrack track, DetectorConfig config) {
         List<EventTrack.TeleportEvent> tps = track.eventTrack().teleportEvents();
         if (tps.size() < 2) {
-            return CheckHit.none(id(), MacroFamily.KINEMATIC, MacroCategory.ETHERWARP);
+            return CheckHit.none(id(), MacroFamily.PROFILE_A, MacroCategory.ETHERWARP);
         }
 
         int sneakedCollinearWarps = 0;
@@ -46,8 +39,7 @@ public final class EtherwarpCadenceCheck implements MacroCheck {
             }
             if (tp.sneakHeldAtTp() && tp.sneakTicksBefore() >= 1) {
                 sneakedCollinearWarps++;
-                // Real EtherwarpController holds sneak continuously AFTER the teleport through the next turn
-                // (or holds sneak >= 10t AND immediately turns within 1..4t after landing)
+
                 if (tp.sneakHeldAfter()
                     || (tp.sneakTicksBefore() >= 10 && tp.nextTurnDelayTicks() >= 1 && tp.nextTurnDelayTicks() <= 4)) {
                     continuousSneakChainWarps++;
@@ -71,7 +63,6 @@ public final class EtherwarpCadenceCheck implements MacroCheck {
             }
         }
 
-        // Branch 1: Continuous-sneak EtherwarpController
         double sneakScore = 0.0;
         if (sneakedCollinearWarps >= 2) {
             double avgTurnDelay = postWarpTurnDelays.isEmpty() ? 10.0 : MathUtil.meanList(postWarpTurnDelays);
@@ -86,7 +77,6 @@ public final class EtherwarpCadenceCheck implements MacroCheck {
             }
         }
 
-        // Branch 2: Unsneaked PathEtherwarpController (240-360ms normal / 40-80ms aggressive)
         double pathScore = 0.0;
         if (unsneakedCollinearWarps >= 3 && unsneakedGapsMs.size() >= 2) {
             int bandHits = Math.max(pathNormalBandHits, pathAggressiveBandHits);
@@ -101,7 +91,7 @@ public final class EtherwarpCadenceCheck implements MacroCheck {
 
         double score = Math.max(sneakScore, pathScore);
         if (score <= 0.0) {
-            return CheckHit.none(id(), MacroFamily.KINEMATIC, MacroCategory.ETHERWARP);
+            return CheckHit.none(id(), MacroFamily.PROFILE_A, MacroCategory.ETHERWARP);
         }
 
         int totalMatched = Math.max(sneakedCollinearWarps, unsneakedCollinearWarps);
@@ -113,6 +103,6 @@ public final class EtherwarpCadenceCheck implements MacroCheck {
             mode, sneakedCollinearWarps, continuousSneakChainWarps, unsneakedCollinearWarps,
             postWarpTurnDelays.isEmpty() ? -1.0 : MathUtil.meanList(postWarpTurnDelays)
         );
-        return new CheckHit(id(), MacroFamily.KINEMATIC, MacroCategory.ETHERWARP, score, confidence, evidence);
+        return CheckHit.primary(id(), MacroFamily.PROFILE_A, MacroCategory.ETHERWARP, score, confidence, evidence, "etherwarp.cadence");
     }
 }

@@ -3,10 +3,6 @@ package net.macrodetector.telemetry;
 import java.util.List;
 import net.macrodetector.model.TickSample;
 
-/**
- * Rolling long-horizon (10-minute / 12,000-tick) behavioral event coordinator attached to each PlayerTrack.
- * Delegates tracking to focused RotationEventTracker, ActionEventTracker, and MovementEventTracker modules.
- */
 public final class EventTrack {
     public static final long MAX_HORIZON_TICKS = 12_000L;
 
@@ -24,7 +20,10 @@ public final class EventTrack {
         boolean monotonic,
         double overshootDeg,
         double startSpeedRatio,
-        double gcdConformity
+        double gcdConformity,
+        double curveCorr,
+        double curveFitErr,
+        double curvePeakFrac
     ) {}
 
     public record WiggleEvent(

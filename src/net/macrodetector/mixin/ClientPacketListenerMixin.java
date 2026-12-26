@@ -15,11 +15,6 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/**
- * Captures raw server-sent entity swing, rotation, and teleport packets on the main thread
- * before Minecraft's 3-tick interpolation and LivingEntity.swing() duration/2 throttle
- * smear or drop telemetry.
- */
 @Mixin(ClientPacketListener.class)
 public abstract class ClientPacketListenerMixin {
     private static final String ENSURE_MAIN_THREAD =
