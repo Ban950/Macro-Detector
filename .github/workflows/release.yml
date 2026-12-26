@@ -44,6 +44,6 @@ jobs:
           gh release create "$TAG" \
             build/libs/macro-detector-*.jar \
             build/libs/SHA256SUMS.txt \
-            --title "Macro Detector $TAG — Minecraft 26.2" \
+            --title "Macro Detector $TAG" \
             --generate-notes \
             --verify-tag
