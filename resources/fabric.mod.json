@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "macro-detector",
+  "version": "1.1.0+mc26.2",
+  "name": "Macro Detector",
+  "description": "Client macro detector that scans players for suspicious patterns",
+  "authors": [
+    "xv_shadyxv"
+  ],
+  "contact": {
+    "homepage": "https://github.com/Ban950/Macro-Detector",
+    "sources": "https://github.com/Ban950/Macro-Detector",
+    "issues": "https://github.com/Ban950/Macro-Detector/issues"
+  },
+  "license": "MIT",
+  "icon": "assets/macro-detector/icon.png",
+  "environment": "client",
+  "mixins": [
+    "macro-detector.mixins.json"
+  ],
+  "entrypoints": {
+    "client": [
+      "net.macrodetector.MacroDetectorMod"
+    ],
+    "modmenu": [
+      "net.macrodetector.ui.ModMenuIntegration"
+    ]
+  },
+  "depends": {
+    "java": ">=25",
+    "fabricloader": ">=0.19.0",
+    "minecraft": "26.2",
+    "fabric-api": "*"
+  },
+  "suggests": {
+    "modmenu": "*"
+  }
+}

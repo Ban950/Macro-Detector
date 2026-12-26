@@ -1,0 +1,13 @@
+{
+  "required": true,
+  "package": "net.macrodetector.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": [
+    "LivingEntityAccessor",
+    "ClientPacketListenerMixin",
+    "LocalPlayerMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}
