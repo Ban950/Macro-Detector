@@ -24,12 +24,6 @@ Everything runs client-side.
 
 ## Features
 
-### Raw packet telemetry (MC 26.2 mixins)
-
-- Bypasses Minecraft's 3-tick remote-player interpolation smear (`LivingEntityAccessor` + `ClientPacketListenerMixin`) to read raw server-tick head yaw, pitch, and teleport packets.
-- Captures pre-throttle 1-tick and 2-tick swing packets before `LivingEntity.swing()` drops rapid swings.
-- Automatically adapts angular tolerances for `1.40625°` remote-player packet quantization and heals 1-tick dropped or coalesced rotation packets.
-
 ### Behavioral checks (10-minute rolling window)
 
 | Group | Checks |
@@ -39,17 +33,6 @@ Everything runs client-side.
 | **Etherwarp & movement** | `Etherwarp`, `AutoHeal`, `UniformDelay` |
 | **Fishing, combat & mining** | `Fishing`, `CombatCadence`, `SneakTiming`, `MiningVeinHop`, `TargetLock` |
 
-## Requirements
-
-| Requirement | Version |
-| --- | --- |
-| Minecraft | `26.2` |
-| Fabric Loader | `>= 0.19.0` |
-| Fabric API | `0.161.0+26.2` (or compatible `26.2` build) |
-| Java | `25+` |
-| Mod Menu *(optional, recommended)* | `20.0.4` — enables the in-game settings screen |
-
-## Usage
 
 ### Commands
 
