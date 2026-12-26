@@ -32,12 +32,12 @@ Everything runs client-side.
 
 ### Behavioral checks (10-minute rolling window)
 
-| Group | Checks | What it looks for |
-| --- | --- | --- |
-| **Rotation** | `Rotation`, `SmoothAim` | Acceleration-envelope correlation, dual-axis ratio stability, cross-turn session gain constancy, mouse GCD conformity, symmetric ease-in-out curves |
-| **Farming & anti-AFK** | `FarmingLane`, `FarmingCadence`, `MouseWiggle`, `AntiAFK`, `Realignment` | Circular yaw/pitch stability (`±180°`-safe), reflecting-barrier micro-wiggles, slow two-stage realignments, alternating lateral nudges, turnaround dwell regularity |
-| **Etherwarp & movement** | `Etherwarp`, `AutoHeal`, `UniformDelay` | Continuous-sneak teleport chains, collinear teleport cadence, look-down heal/burst snaps, tick-quantized uniform delay distributions |
-| **Fishing, combat & mining** | `Fishing`, `CombatCadence`, `SneakTiming`, `MiningVeinHop`, `TargetLock` | Bite-to-reel reaction spans (`!!!` armor stand + settled bobber dip fallback), balanced swing-edge cadence, target aim-point height clamping, quantized sneak intervals, vein-hop mining cadence |
+| Group | Checks |
+| --- | --- |
+| **Rotation** | `Rotation`, `SmoothAim` |
+| **Farming & anti-AFK** | `FarmingLane`, `FarmingCadence`, `MouseWiggle`, `AntiAFK`, `Realignment` |
+| **Etherwarp & movement** | `Etherwarp`, `AutoHeal`, `UniformDelay` |
+| **Fishing, combat & mining** | `Fishing`, `CombatCadence`, `SneakTiming`, `MiningVeinHop`, `TargetLock` |
 
 ## Requirements
 
